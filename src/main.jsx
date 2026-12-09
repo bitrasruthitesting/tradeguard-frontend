@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Eye, Gauge, LockKeyhole, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Waves } from 'lucide-react';
 import './styles.css';
+import './paper.css';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 const money = v => v == null ? '—' : `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const time = v => v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const demoPositions = [
   { positionKey: 'NFO:NIFTY27DEC26000CE:I', symbol: 'NIFTY 27 DEC 26000 CE', exchange_segment: 'NFO', net_qty: 65, entryPrice: 124.5, ltp: 163.2, pnl: 2515.5, quote: { open_interest: 182300, average_price: 15120, best_buys: [{price:16300}], best_sells:[{price:16320}] }, protection: { stopLoss: 145, target: 190 }, quoteTime: Date.now() },
   { positionKey: 'MCX:GOLDM27DECFUT:I', symbol: 'GOLD MINI DEC FUT', exchange_segment: 'MCX', net_qty: 1, entryPrice: 71520, ltp: 71320, pnl: -200, quote: { open_interest: 7460, average_price: 71410, best_buys: [{price:71318}], best_sells:[{price:71325}] }, protection: null, quoteTime: Date.now() }
@@ -60,6 +62,7 @@ function App() {
       <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>setTab('alerts')}><Bell size={17}/>Attention <i>{alerts.length || '—'}</i></button>
       <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>setTab('positions')}><Activity size={17}/>Positions <i>{positions.length}</i></button>
       <button className={`nav-item ${tab==='orders'?'selected':''}`} onClick={()=>setTab('orders')}><Radio size={17}/>Order activity</button>
+      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>setTab('paper')}><Activity size={17}/>Paper backtest</button>
       <div className="side-label engines-label">INTELLIGENCE</div>
       <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>setTab('engines')}><Eye size={17}/>Monitoring engines</button>
       <div className="side-spacer"/>
@@ -68,7 +71,7 @@ function App() {
       <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'SAHI linked':sample?'Preview mode':'Connection needs attention'}</span><button onClick={()=>setTab('engines')} aria-label="Connection details"><ChevronDown size={15}/></button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':'Intelligence'}</b></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
+      <header className="topbar"><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':'Intelligence'}</b></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
       <div className="content">
         <section className="hero-row"><div><div className="eyebrow"><span className="live-dot"/> GUARDIAN STATUS</div><h1>{critical ? 'Your attention is needed.' : 'Your risk is within view.'}</h1><p>{critical ? `${critical} immediate ${critical===1?'alert requires':'alerts require'} a decision.` : 'SAHI watches the detail. You see the decisions that matter.'}</p></div><div className={`hero-status ${connected?'safe':''}`}><div className="status-icon">{critical?<ShieldAlert size={20}/>:<ShieldCheck size={20}/>}</div><div><b>{critical?'Review critical alerts':connected?'Monitoring positions':sample?'Preview mode':'Connecting to SAHI'}</b><span>{sample?'Connect your read-only SAHI API to show your account':`${enginesOn} monitoring engines active`}</span></div></div></section>
         {sample&&<div className="preview-note"><Sparkles size={15}/><span><b>Preview mode</b> — sample positions and alerts show the intended experience. Add your rotated SAHI credentials in the backend <code>.env</code> to connect live data.</span></div>}
@@ -80,7 +83,8 @@ function App() {
         </section><div className="right-rail"><PositionCard position={activePosition} onEdit={setEditing}/><div className="panel discipline-panel"><div className="panel-heading compact"><div><div className="eyebrow">EMOTIONAL GUARD</div><h2>Check in with yourself</h2></div><Shield size={17}/></div><p>What are you feeling before your next decision?</p><div className="emotion-actions"><button onClick={()=>sendDiscipline('loss')}>Recover a loss</button><button onClick={()=>sendDiscipline('fomo')}>Fear of missing out</button><button onClick={()=>sendDiscipline('profit')}>Tempted to exit early</button></div></div></div></div>}
         {tab==='positions'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">LIVE EXPOSURE</div><h2>Positions under watch</h2></div><span className="quiet-label">{positions.length} active</span></div><div className="position-table"><div className="table-head"><span>INSTRUMENT</span><span>QTY</span><span>ENTRY</span><span>LAST PRICE</span><span>OPEN P&amp;L</span><span>PROTECTION</span></div>{positions.map(p=><PositionRow key={p.positionKey} position={p} onEdit={setEditing}/>)}</div>{positions.length===0&&<div className="empty"><b>No open positions found</b><span>Open positions from your SAHI account will appear here.</span></div>}</section>}
         {tab==='orders'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">READ ONLY · SAHI</div><h2>Order activity</h2></div><span className="quiet-label">Filled and pending orders</span></div><Orders data={data} sample={sample}/></section>}
-        {tab==='engines'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">BACKGROUND INTELLIGENCE</div><h2>What SAHI is watching</h2></div><span className="quiet-label"><Eye size={14}/> Detail stays in the background</span></div><div className="engine-grid">{(engines.length?engines:[]).map((e,i)=><div className="engine-item" key={e.name}><div className="engine-icon">{[<Activity/>,<Waves/>,<Gauge/>,<SlidersHorizontal/>,<Shield/>,<Radio/>,<LockKeyhole/>][i%7]}</div><div><b>{e.name}</b><span>{e.note || 'Combining market signals to avoid noisy alerts.'}</span></div><span className={`engine-state ${e.state}`}>{e.state==='active'?'ACTIVE':e.state==='read-only'?'READ ONLY':e.state==='limited'?'LIMITED':'SETUP'}</span></div>)}{sample&&!engines.length&&<div className="system-note"><CircleAlert size={17}/>Connect the backend to inspect monitoring engine status.</div>}</div><div className="boundary-note"><ShieldCheck size={18}/><div><b>Read-only by design</b><span>SAHI can observe orders and positions but does not place, change, or cancel broker orders. Stops and targets saved here are alert thresholds, not exchange orders.</span></div></div></section>}
+        {tab==='engines'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">BACKGROUND INTELLIGENCE</div><h2>What SAHI is watching</h2></div><span className="quiet-label"><Eye size={14}/> Detail stays in the background</span></div><div className="engine-grid">{(engines.length?engines:[]).map((e,i)=><div className="engine-item" key={e.name}><div className="engine-icon">{[<Activity/>,<Waves/>,<Gauge/>,<SlidersHorizontal/>,<Shield/>,<Radio/>,<LockKeyhole/>][i%7]}</div><div><b>{e.name}</b><span>{e.note || 'Combining market signals to avoid noisy alerts.'}</span></div><span className={`engine-state ${e.state}`}>{e.state==='active'?'ACTIVE':e.state==='read-only'?'READ ONLY':e.state==='paper-only'?'PAPER ONLY':e.state==='limited'?'LIMITED':'SETUP'}</span></div>)}{sample&&!engines.length&&<div className="system-note"><CircleAlert size={17}/>Connect the backend to inspect monitoring engine status.</div>}</div><div className="boundary-note"><ShieldCheck size={18}/><div><b>Read-only by design</b><span>SAHI can observe orders and positions but does not place, change, or cancel broker orders. Stops and targets saved here are alert thresholds, not exchange orders.</span></div></div></section>}
+        {tab==='paper'&&<PaperTrading/>}
         <footer className="footer"><span>SAHI · Trade Guardian</span><span>Observe everything. Alert only when necessary.</span><span>Personal risk tool · No guarantee of results</span></footer>
       </div>
     </main>
@@ -106,6 +110,85 @@ function ProtectionModal({position:p,onClose,onSave}) {
 function Orders({data,sample}) {
   if(sample) return <div className="empty"><div className="empty-icon"><Radio size={20}/></div><b>Sample order activity</b><span>Order updates will appear here when the read-only SAHI connection is set up.</span></div>;
   const orders=data?.orders||[]; return orders.length?<div className="position-table"><div className="table-head order-head"><span>INSTRUMENT</span><span>SIDE</span><span>QUANTITY</span><span>AVG. PRICE</span><span>STATUS</span><span>UPDATED</span></div>{orders.slice(0,50).map(o=><div className="table-row order-row" key={o.order_id}><b>{o.symbol}</b><span>{o.txn_type==='B'?'BUY':'SELL'}</span><span>{o.filled_qty}/{o.qty}</span><span>{money(o.avg_price/100)}</span><span className="order-status">{o.status}</span><span>{time(o.last_modified_at)}</span></div>)}</div>:<div className="empty"><b>No orders found today</b><span>Today's broker order activity will be shown here.</span></div>;
+}
+
+function PaperTrading() {
+  const [catalog, setCatalog] = useState({ contracts: [], expiries: [] });
+  const [runs, setRuns] = useState([]);
+  const [run, setRun] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ date: todayIST(), expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      fetch(`${API}/api/paper/contracts`).then(r => r.json()),
+      fetch(`${API}/api/paper/runs`).then(r => r.json())
+    ]).then(([contracts, saved]) => {
+      if (!mounted) return;
+      if (contracts.error) setError(contracts.error);
+      else {
+        setCatalog(contracts);
+        setForm(old => ({ ...old, expiry: old.expiry || contracts.expiries?.[0] || '' }));
+      }
+      setRuns(saved.runs || []);
+    }).catch(() => mounted && setError('Could not load Nifty contracts. Check the backend connection.'));
+    return () => { mounted = false; };
+  }, []);
+  const available = catalog.contracts.filter(item => item.expiry === form.expiry);
+  const chosen = available.find(item => Number(item.strike) === Number(form.strike));
+  const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
+  const changeExpiry = value => {
+    const next = catalog.contracts.find(item => item.expiry === value);
+    setForm(old => ({ ...old, expiry: value, strike: '', lotSize: next?.lotSize ? String(next.lotSize) : '' }));
+  };
+  const changeStrike = value => {
+    const next = available.find(item => Number(item.strike) === Number(value));
+    setForm(old => ({ ...old, strike: value, lotSize: next?.lotSize ? String(next.lotSize) : old.lotSize }));
+  };
+  const changeTarget = (index, value) => setForm(old => ({ ...old, targets: old.targets.map((target, i) => i === index ? value : target) }));
+  const runBacktest = async event => {
+    event.preventDefault(); setBusy(true); setError(''); setRun(null);
+    try {
+      const response = await fetch(`${API}/api/paper/backtest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, strike: Number(form.strike), lots: Number(form.lots), lotSize: Number(form.lotSize), high: Number(form.high), low: Number(form.low), targets: form.targets.map(Number) }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Backtest request failed.');
+      setRun(body.run); setRuns(old => [body.run, ...old.filter(item => item.id !== body.run.id)].slice(0, 25));
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const statusLabel = value => String(value || '').replaceAll('_', ' ');
+  return <div className="paper-layout">
+    <section className="panel paper-form-panel">
+      <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>Nifty option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
+      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. All entries, exits and P&amp;L are generated locally by this app.</p>
+      <form onSubmit={runBacktest}>
+        <div className="paper-fields">
+          <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
+          <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required><option value="">Select expiry</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
+          <label>NIFTY strike<select value={form.strike} onChange={e => changeStrike(e.target.value)} required><option value="">Select strike</option>{[...new Set(available.map(item => item.strike))].sort((a,b)=>a-b).map(strike => <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')}</option>)}</select></label>
+          <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
+          <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e => update('lotSize', e.target.value)} required/><small>{chosen ? `SAHI master: ${chosen.lotSize} units · editable for this paper run` : 'Choose an expiry and strike to load the contract lot size.'}</small></label>
+          <label>High · option premium<input type="number" min="0.05" step="0.05" value={form.high} onChange={e => update('high', e.target.value)} required placeholder="e.g. 120.00"/></label>
+          <label>Low · option premium<input type="number" min="0.05" step="0.05" value={form.low} onChange={e => update('low', e.target.value)} required placeholder="e.g. 100.00"/></label>
+          {form.targets.map((target, index) => <label key={index}>Target {index + 1}<input type="number" min="0.05" step="0.05" value={target} onChange={e => changeTarget(index, e.target.value)} required placeholder="Premium price"/></label>)}
+        </div>
+        <div className="paper-rules"><b>Rules applied</b><span>Completed CE or PE candle closes below Low → paper-buy the opposite option at High. If High was already crossed at confirmation, entry uses that leg’s signal-close price + 5. Initial stop is Low; T1 moves it to entry, then each target moves it to the previous target. One lot is booked at T1–T4 when more than one lot remains; T5 closes the rest. With one lot, partial exits aren’t possible, so the trailing stop protects profit.</span></div>
+        <div className="paper-disclaimer"><ShieldCheck size={15}/> Simulation only. This screen calls SAHI candle history; it does not call any SAHI order endpoint.</div>
+        {error&&<div className="form-error paper-error">{error}</div>}
+        <button className="primary-button" disabled={busy||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
+      </form>
+    </section>
+    <section className="panel paper-result-panel">
+      <div className="panel-heading"><div><div className="eyebrow">RESULT</div><h2>{run ? statusLabel(run.status) : 'Today’s replay'}</h2></div>{run&&<span className={`paper-pnl ${run.grossPnl>=0?'positive':'negative'}`}>{money(run.grossPnl)}</span>}</div>
+      {run ? <>
+        <div className="paper-summary"><div><span>CONTRACT</span><b>{run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div><div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
+        <div className="paper-events">{run.events.map((item,index)=><div className="paper-event" key={`${item.timestamp||'x'}-${index}`}><time>{item.timestamp?time(item.timestamp):'—'}</time><b>{statusLabel(item.type)}</b><span>{item.message}{item.pnl!=null?` · ${money(item.pnl)}`:''}</span></div>)}</div>
+        <small className="paper-footnote">Gross simulated P&amp;L before brokerage, taxes and slippage. OHLC bars cannot reveal the exact intrabar order of price moves; stop-first handling is used for conservative ambiguous bars.</small>
+      </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Pick the Nifty expiry and strike, then enter the premium High, Low and five targets.</span></div>}
+      <div className="paper-history"><div className="eyebrow">RECENT PAPER RUNS</div>{runs.length?runs.slice(0,6).map(item=><button key={item.id} onClick={()=>setRun(item)}><span>{item.date} · {item.strike} · {statusLabel(item.status)}</span><b className={item.grossPnl>=0?'positive':'negative'}>{money(item.grossPnl)}</b></button>):<span className="paper-empty-history">Saved backtests will appear here.</span>}</div>
+    </section>
+  </div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
