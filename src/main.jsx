@@ -127,7 +127,10 @@ function ProtectionModal({position:p,onClose,onSave}) {
 }
 function Orders({data,sample}) {
   if(sample) return <div className="empty"><div className="empty-icon"><Radio size={20}/></div><b>Sample order activity</b><span>Order updates will appear here when the read-only SAHI connection is set up.</span></div>;
-  const orders=data?.orders||[]; return orders.length?<div className="position-table"><div className="table-head order-head"><span>INSTRUMENT</span><span>SIDE</span><span>QUANTITY</span><span>AVG. PRICE</span><span>STATUS</span><span>UPDATED</span></div>{orders.slice(0,50).map(o=><div className="table-row order-row" key={o.order_id}><b>{o.symbol}</b><span>{o.txn_type==='B'?'BUY':'SELL'}</span><span>{o.filled_qty}/{o.qty}</span><span>{money(o.avg_price/100)}</span><span className="order-status">{o.status}</span><span>{time(o.last_modified_at)}</span></div>)}</div>:<div className="empty"><b>No orders found today</b><span>Today's broker order activity will be shown here.</span></div>;
+  const orders=data?.orders||[];
+  const orderTime=order=>{for(const value of [order.created_at,order.placed_at,order.last_modified_at]){if(value==null)continue;const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>0)return numeric;const parsed=Date.parse(value);if(Number.isFinite(parsed))return parsed;}return 0;};
+  const newestFirst=[...orders].sort((a,b)=>orderTime(b)-orderTime(a)||String(b.order_id||'').localeCompare(String(a.order_id||''),undefined,{numeric:true}));
+  return newestFirst.length?<div className="position-table"><div className="table-head order-head"><span>INSTRUMENT</span><span>SIDE</span><span>QUANTITY</span><span>AVG. PRICE</span><span>STATUS</span><span>ORDER TIME</span></div>{newestFirst.slice(0,50).map(o=><div className="table-row order-row" key={o.order_id}><b>{o.symbol}</b><span>{o.txn_type==='B'?'BUY':'SELL'}</span><span>{o.filled_qty}/{o.qty}</span><span>{money(o.avg_price/100)}</span><span className="order-status">{o.status}</span><span>{time(o.created_at??o.placed_at??o.last_modified_at)}</span></div>)}</div>:<div className="empty"><b>No orders found today</b><span>Today's broker order activity will be shown here.</span></div>;
 }
 
 function PaperTrading() {
