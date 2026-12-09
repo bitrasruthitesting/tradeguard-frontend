@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Eye, Gauge, LockKeyhole, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Waves } from 'lucide-react';
 import './styles.css';
 import './paper.css';
+import './paperArchive.css';
+import './paperArchiveControls.css';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 const money = v => v == null ? '—' : `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -114,27 +116,34 @@ function Orders({data,sample}) {
 }
 
 function PaperTrading() {
-  const [catalog, setCatalog] = useState({ contracts: [], expiries: [] });
+  const [catalog, setCatalog] = useState({ contracts: [], expiries: [], archived: false, message: '' });
   const [runs, setRuns] = useState([]);
   const [run, setRun] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState({ date: todayIST(), expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
   useEffect(() => {
     let mounted = true;
-    Promise.all([
-      fetch(`${API}/api/paper/contracts`).then(r => r.json()),
-      fetch(`${API}/api/paper/runs`).then(r => r.json())
-    ]).then(([contracts, saved]) => {
+    setCatalogLoading(true);
+    setCatalog({ contracts: [], expiries: [], archived: false, message: '' });
+    fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(form.date)}`).then(r => r.json()).then(contracts => {
       if (!mounted) return;
-      if (contracts.error) setError(contracts.error);
-      else {
-        setCatalog(contracts);
-        setForm(old => ({ ...old, expiry: old.expiry || contracts.expiries?.[0] || '' }));
-      }
-      setRuns(saved.runs || []);
-    }).catch(() => mounted && setError('Could not load Nifty contracts. Check the backend connection.'));
+      setCatalog(contracts);
+      setForm(old => {
+        const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike));
+        const expiry = stillExists ? old.expiry : (contracts.expiries?.[0] || '');
+        const firstForExpiry = contracts.contracts?.find(item => item.expiry === expiry);
+        return { ...old, expiry, strike: stillExists ? old.strike : '', lotSize: stillExists ? old.lotSize : (firstForExpiry?.lotSize ? String(firstForExpiry.lotSize) : '') };
+      });
+      setCatalogLoading(false);
+    }).catch(() => { if (mounted) { setError('Could not load Nifty contracts. Check the backend connection.'); setCatalogLoading(false); } });
     return () => { mounted = false; };
+  }, [form.date]);
+  useEffect(() => {
+    fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns(saved.runs || [])).catch(() => {});
   }, []);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
@@ -148,6 +157,20 @@ function PaperTrading() {
     setForm(old => ({ ...old, strike: value, lotSize: next?.lotSize ? String(next.lotSize) : old.lotSize }));
   };
   const changeTarget = (index, value) => setForm(old => ({ ...old, targets: old.targets.map((target, i) => i === index ? value : target) }));
+  const uploadArchive = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setArchiveBusy(true); setError('');
+    try {
+      const response = await fetch(`${API}/api/paper/contracts/archive/${form.date}`, { method: 'PUT', headers: { 'content-type': 'text/csv', 'x-paper-archive-key': archiveKey }, body: await file.text() });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Could not import the scrip-master file.');
+      const next = await fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(form.date)}`).then(r => r.json());
+      setCatalog(next);
+      setForm(old => ({ ...old, expiry: next.expiries?.[0] || '', strike: '', lotSize: '' }));
+    } catch (e) { setError(e.message); }
+    finally { setArchiveBusy(false); event.target.value = ''; }
+  };
   const runBacktest = async event => {
     event.preventDefault(); setBusy(true); setError(''); setRun(null);
     try {
@@ -166,7 +189,7 @@ function PaperTrading() {
       <form onSubmit={runBacktest}>
         <div className="paper-fields">
           <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
-          <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required><option value="">Select expiry</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
+          <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
           <label>NIFTY strike<select value={form.strike} onChange={e => changeStrike(e.target.value)} required><option value="">Select strike</option>{[...new Set(available.map(item => item.strike))].sort((a,b)=>a-b).map(strike => <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')}</option>)}</select></label>
           <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
           <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e => update('lotSize', e.target.value)} required/><small>{chosen ? `SAHI master: ${chosen.lotSize} units · editable for this paper run` : 'Choose an expiry and strike to load the contract lot size.'}</small></label>
@@ -174,10 +197,12 @@ function PaperTrading() {
           <label>Low · option premium<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.low} onChange={e => update('low', e.target.value)} onBlur={() => update('low', fixedPrice(form.low))} required placeholder="e.g. 100.00"/></label>
           {form.targets.map((target, index) => <label key={index}>Target {index + 1}<input type="number" inputMode="decimal" min="0.01" step="0.01" value={target} onChange={e => changeTarget(index, e.target.value)} onBlur={() => changeTarget(index, fixedPrice(target))} required placeholder="Premium price · 0.00"/></label>)}
         </div>
+        {!catalogLoading&&catalog.archived&&<div className="catalog-status">Contract dropdown is loaded from the SAHI scrip master for {catalog.catalogDate}.</div>}
+        {!catalogLoading&&!catalog.archived&&<div className="catalog-missing"><b>No archived contract list for {form.date}.</b><span>{catalog.message || 'Import the SAHI scrip-master CSV saved for that trading date to show its expired contracts.'}</span><label className="archive-key-label">Archive import key<input type="password" value={archiveKey} onChange={e=>setArchiveKey(e.target.value)} autoComplete="off" placeholder="Set by the backend administrator"/></label><label className="archive-file-label">{archiveBusy?'Importing scrip master…':'Import that date’s SAHI instruments CSV'}<input type="file" accept=".csv,text/csv" onChange={uploadArchive} disabled={archiveBusy}/></label></div>}
         <div className="paper-rules"><b>Rules applied</b><span>Completed CE or PE candle closes below Low → paper-buy the opposite option at High. If High was already crossed at confirmation, entry uses that leg’s signal-close price + 5. Initial stop is Low; T1 moves it to entry, then each target moves it to the previous target. One lot is booked at T1–T4 when more than one lot remains; T5 closes the rest. With one lot, partial exits aren’t possible, so the trailing stop protects profit.</span></div>
         <div className="paper-disclaimer"><ShieldCheck size={15}/> Simulation only. This screen calls SAHI candle history; it does not call any SAHI order endpoint.</div>
         {error&&<div className="form-error paper-error">{error}</div>}
-        <button className="primary-button" disabled={busy||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
+        <button className="primary-button" disabled={busy||catalogLoading||!catalog.archived||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
       </form>
     </section>
     <section className="panel paper-result-panel">
