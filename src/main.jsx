@@ -9,6 +9,17 @@ import './paperArchiveControls.css';
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 const money = v => v == null ? '—' : `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const time = v => v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+const nearestStrike = (contracts, expiry, spot) => {
+  const strikes = [...new Set(contracts.filter(item => item.expiry === expiry).map(item => Number(item.strike)).filter(Number.isFinite))].sort((a, b) => a - b);
+  return strikes.length && Number.isFinite(Number(spot)) ? strikes.reduce((best, strike) => Math.abs(strike - spot) < Math.abs(best - spot) ? strike : best, strikes[0]) : null;
+};
+const strikesNearAtm = (contracts, expiry, spot) => {
+  const strikes = [...new Set(contracts.filter(item => item.expiry === expiry).map(item => Number(item.strike)).filter(Number.isFinite))].sort((a, b) => a - b);
+  const atmStrike = nearestStrike(contracts, expiry, spot);
+  if (!strikes.length || atmStrike == null) return [];
+  const atmIndex = strikes.indexOf(atmStrike);
+  return strikes.slice(Math.max(0, atmIndex - 2), atmIndex + 3);
+};
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const fixedPrice = value => value === '' || !Number.isFinite(Number(value)) ? value : Number(value).toFixed(2);
 const demoPositions = [
@@ -128,12 +139,13 @@ function PaperTrading() {
   useEffect(() => {
     let mounted = true;
     setCatalogLoading(true);
-    setCatalog({ contracts: [], expiries: [], archived: false, message: '' });
+    setCatalog({ contracts: [], expiries: [], archived: false, message: '', spotReference: null, spotMessage: '' });
     fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(form.date)}`).then(r => r.json()).then(contracts => {
       if (!mounted) return;
       setCatalog(contracts);
       setForm(old => {
-        const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike));
+        const strikeChoices = strikesNearAtm(contracts.contracts || [], old.expiry, contracts.spotReference?.price);
+        const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike) && strikeChoices.includes(Number(item.strike)));
         const expiry = stillExists ? old.expiry : (contracts.expiries?.[0] || '');
         const firstForExpiry = contracts.contracts?.find(item => item.expiry === expiry);
         return { ...old, expiry, strike: stillExists ? old.strike : '', lotSize: stillExists ? old.lotSize : (firstForExpiry?.lotSize ? String(firstForExpiry.lotSize) : '') };
@@ -146,6 +158,8 @@ function PaperTrading() {
     fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns(saved.runs || [])).catch(() => {});
   }, []);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
+  const atmStrike = nearestStrike(available, form.expiry, catalog.spotReference?.price);
+  const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const changeExpiry = value => {
@@ -190,7 +204,7 @@ function PaperTrading() {
         <div className="paper-fields">
           <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
           <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
-          <label>NIFTY strike<select value={form.strike} onChange={e => changeStrike(e.target.value)} required><option value="">Select strike</option>{[...new Set(available.map(item => item.strike))].sort((a,b)=>a-b).map(strike => <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')}</option>)}</select></label>
+          <label>NIFTY strike<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':'Waiting for replay-date NIFTY spot'}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.'}</small></label>
           <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
           <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e => update('lotSize', e.target.value)} required/><small>{chosen ? `SAHI master: ${chosen.lotSize} units · editable for this paper run` : 'Choose an expiry and strike to load the contract lot size.'}</small></label>
           <label>High · option premium<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.high} onChange={e => update('high', e.target.value)} onBlur={() => update('high', fixedPrice(form.high))} required placeholder="e.g. 120.00"/></label>
