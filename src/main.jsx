@@ -142,33 +142,38 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ date: todayIST(), expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
+  const [form, setForm] = useState({ underlying: 'NIFTY', date: todayIST(), expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
   useEffect(() => {
     let mounted = true;
     setCatalogLoading(true);
     setCatalog({ contracts: [], expiries: [], archived: false, message: '', spotReference: null, spotMessage: '' });
-    fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(form.date)}`).then(r => r.json()).then(contracts => {
+    fetch(`${API}/api/paper/contracts?underlying=${encodeURIComponent(form.underlying)}&date=${encodeURIComponent(form.date)}`).then(r => r.json()).then(contracts => {
       if (!mounted) return;
       setCatalog(contracts);
       setForm(old => {
-        const strikeChoices = strikesNearAtm(contracts.contracts || [], old.expiry, contracts.spotReference?.price);
+        const strikeChoices = contracts.underlying === 'NIFTY'
+          ? strikesNearAtm(contracts.contracts || [], old.expiry, contracts.spotReference?.price)
+          : [...new Set((contracts.contracts || []).filter(item => item.expiry === old.expiry).map(item => Number(item.strike)))];
         const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike) && strikeChoices.includes(Number(item.strike)));
         const expiry = stillExists ? old.expiry : (contracts.expiries?.[0] || '');
         const firstForExpiry = contracts.contracts?.find(item => item.expiry === expiry);
         return { ...old, expiry, strike: stillExists ? old.strike : '', lotSize: stillExists ? old.lotSize : (firstForExpiry?.lotSize ? String(firstForExpiry.lotSize) : '') };
       });
       setCatalogLoading(false);
-    }).catch(() => { if (mounted) { setError('Could not load Nifty contracts. Check the backend connection.'); setCatalogLoading(false); } });
+    }).catch(() => { if (mounted) { setError(`Could not load ${form.underlying} contracts. Check the backend connection.`); setCatalogLoading(false); } });
     return () => { mounted = false; };
-  }, [form.date]);
+  }, [form.date, form.underlying]);
   useEffect(() => {
     fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns(saved.runs || [])).catch(() => {});
   }, []);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
   const atmStrike = nearestStrike(available, form.expiry, catalog.spotReference?.price);
-  const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
+  const strikeOptions = form.underlying === 'NIFTY'
+    ? strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price)
+    : [...new Set(available.map(item => Number(item.strike)).filter(Number.isFinite))].sort((a, b) => a - b);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
+  const changeUnderlying = value => setForm(old => ({ ...old, underlying: value, expiry: '', strike: '', lotSize: '' }));
   const changeExpiry = value => {
     const next = catalog.contracts.find(item => item.expiry === value);
     setForm(old => ({ ...old, expiry: value, strike: '', lotSize: next?.lotSize ? String(next.lotSize) : '' }));
@@ -186,7 +191,7 @@ function PaperTrading() {
       const response = await fetch(`${API}/api/paper/contracts/archive/${form.date}`, { method: 'PUT', headers: { 'content-type': 'text/csv', 'x-paper-archive-key': archiveKey }, body: await file.text() });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Could not import the scrip-master file.');
-      const next = await fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(form.date)}`).then(r => r.json());
+      const next = await fetch(`${API}/api/paper/contracts?underlying=${encodeURIComponent(form.underlying)}&date=${encodeURIComponent(form.date)}`).then(r => r.json());
       setCatalog(next);
       setForm(old => ({ ...old, expiry: next.expiries?.[0] || '', strike: '', lotSize: '' }));
     } catch (e) { setError(e.message); }
@@ -205,13 +210,14 @@ function PaperTrading() {
   const statusLabel = value => String(value || '').replaceAll('_', ' ');
   return <div className="paper-layout">
     <section className="panel paper-form-panel">
-      <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>Nifty option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
+      <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>{form.underlying === 'NIFTY' ? 'Nifty' : form.underlying === 'GOLDM' ? 'Gold Mini' : 'Gold'} option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
       <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. All entries, exits and P&amp;L are generated locally by this app.</p>
       <form onSubmit={runBacktest}>
         <div className="paper-fields">
+          <label>Market<select value={form.underlying} onChange={e => changeUnderlying(e.target.value)} disabled={catalogLoading}><option value="NIFTY">NIFTY</option><option value="GOLD">GOLD · MCX</option><option value="GOLDM">GOLDM · MCX</option></select></label>
           <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
           <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
-          <label>NIFTY strike<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':'Waiting for replay-date NIFTY spot'}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.'}</small></label>
+          <label>{form.underlying === 'NIFTY' ? 'NIFTY strike' : `${form.underlying} option strike`}<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':`No ${form.underlying} strikes for this date`}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = form.underlying !== 'NIFTY' ? '' : strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{form.underlying === 'NIFTY' ? catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.' : catalog.spotMessage || 'Showing all strikes for the selected MCX expiry.'}</small></label>
           <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
           <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e => update('lotSize', e.target.value)} required/><small>{chosen ? `SAHI master: ${chosen.lotSize} units · editable for this paper run` : 'Choose an expiry and strike to load the contract lot size.'}</small></label>
           <label>High · option premium<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.high} onChange={e => update('high', e.target.value)} onBlur={() => update('high', fixedPrice(form.high))} required placeholder="e.g. 120.00"/></label>
@@ -220,7 +226,7 @@ function PaperTrading() {
         </div>
         {!catalogLoading&&catalog.archived&&<div className="catalog-status">Contract dropdown is loaded from the SAHI scrip master for {catalog.catalogDate}.</div>}
         {!catalogLoading&&!catalog.archived&&<div className="catalog-missing"><b>No archived contract list for {form.date}.</b><span>{catalog.message || 'Import the SAHI scrip-master CSV saved for that trading date to show its expired contracts.'}</span><label className="archive-key-label">Archive import key<input type="password" value={archiveKey} onChange={e=>setArchiveKey(e.target.value)} autoComplete="off" placeholder="Set by the backend administrator"/></label><label className="archive-file-label">{archiveBusy?'Importing scrip master…':'Import that date’s SAHI instruments CSV'}<input type="file" accept=".csv,text/csv" onChange={uploadArchive} disabled={archiveBusy}/></label></div>}
-        <div className="paper-rules"><b>Rules applied</b><span>A CE or PE candle’s entire range, including its wick, must be below Low (candle high &lt; Low). Then paper-buy the opposite option: if its signal-time close is above High, enter at that price + 5; otherwise wait for the exact High (a later gap above High uses open + 5). Initial stop is Low. After a target is touched, wait for the 5-minute candle to close: if it closes at/above the target, confirm it and move the stop to that target for the next candle (T1 locks T1; T2 locks T2, and so on). The new stop cannot trigger inside the candle that confirmed the target; once active, it can trigger intrabar. If price tags a target but closes below it, exit remaining lots at that candle close. One lot exits as a whole; multiple lots book one at T1–T4 after close confirmation, and T5 closes the rest.</span></div>
+        <div className="paper-rules"><b>Rules applied</b><span>A CE or PE candle’s entire range, including its wick, must be below Low (candle high &lt; Low). Then paper-buy the opposite option: if its signal-time close is above High, enter at that price + {form.underlying === 'NIFTY' ? '5' : '20'}; otherwise wait for the exact High (a later gap above High uses open + {form.underlying === 'NIFTY' ? '5' : '20'}). Initial stop is Low. After a target is touched, wait for the 5-minute candle to close: if it closes at/above the target, confirm it and move the stop to that target for the next candle (T1 locks T1; T2 locks T2, and so on). The new stop cannot trigger inside the candle that confirmed the target; once active, it can trigger intrabar. If price tags a target but closes below it, exit remaining lots at that candle close. One lot exits as a whole; multiple lots book one at T1–T4 after close confirmation, and T5 closes the rest. GOLD/GOLDM replay the MCX session from 09:00–23:59 IST, and P&amp;L uses the SAHI contract price multiplier.</span></div>
         <div className="paper-disclaimer"><ShieldCheck size={15}/> Simulation only. This screen calls SAHI candle history; it does not call any SAHI order endpoint.</div>
         {error&&<div className="form-error paper-error">{error}</div>}
         <button className="primary-button" disabled={busy||catalogLoading||!catalog.archived||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
@@ -229,11 +235,11 @@ function PaperTrading() {
     <section className="panel paper-result-panel">
       <div className="panel-heading"><div><div className="eyebrow">RESULT</div><h2>{run ? statusLabel(run.status) : 'Today’s replay'}</h2></div>{run&&<span className={`paper-pnl ${run.grossPnl>=0?'positive':'negative'}`}>{money(run.grossPnl)}</span>}</div>
       {run ? <>
-        <div className="paper-summary"><div><span>CONTRACT</span><b>{run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div><div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
+        <div className="paper-summary"><div><span>CONTRACT</span><b>{run.underlying || 'NIFTY'} {run.expiry} {Number(run.strike).toLocaleString('en-IN')} · {run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>PRICE MULTIPLIER</span><b>{run.priceMultiplier ?? 1}×</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div><div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
         <div className="paper-events">{run.events.map((item,index)=><div className="paper-event" key={`${item.timestamp||'x'}-${index}`}><time>{item.timestamp?<><span>{time(item.timestamp)} candle</span><small>close {time(item.timestamp+5*60_000)}</small></>:'—'}</time><b>{statusLabel(item.type)}</b><span>{item.message}{item.pnl!=null?` · ${money(item.pnl)}`:''}</span></div>)}</div>
         <small className="paper-footnote">Each event shows the candle start and its 5-minute close time. Signals and target/trailing decisions use completed candles. Gross simulated P&amp;L is before brokerage, taxes and slippage. OHLC bars cannot reveal exact intrabar price order; ambiguous initial stop/target candles use stop-first handling.</small>
-      </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Pick the Nifty expiry and strike, then enter the premium High, Low and five targets.</span></div>}
-      <div className="paper-history"><div className="eyebrow">RECENT PAPER RUNS</div>{runs.length?runs.slice(0,6).map(item=><button key={item.id} onClick={()=>setRun(item)}><span>{item.date} · {item.strike} · {statusLabel(item.status)}</span><b className={item.grossPnl>=0?'positive':'negative'}>{money(item.grossPnl)}</b></button>):<span className="paper-empty-history">Saved backtests will appear here.</span>}</div>
+      </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Choose NIFTY, GOLD, or GOLDM, then select a date, expiry and strike and enter High, Low and targets.</span></div>}
+      <div className="paper-history"><div className="eyebrow">RECENT PAPER RUNS</div>{runs.length?runs.slice(0,6).map(item=><button key={item.id} onClick={()=>setRun(item)}><span>{item.date} · {item.underlying || 'NIFTY'} {item.strike} · {statusLabel(item.status)}</span><b className={item.grossPnl>=0?'positive':'negative'}>{money(item.grossPnl)}</b></button>):<span className="paper-empty-history">Saved backtests will appear here.</span>}</div>
     </section>
   </div>;
 }
