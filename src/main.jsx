@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Eye, Gauge, LockKeyhole, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Waves } from 'lucide-react';
 import './styles.css';
@@ -22,6 +22,22 @@ const strikesNearAtm = (contracts, expiry, spot) => {
 };
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const fixedPrice = value => value === '' || !Number.isFinite(Number(value)) ? value : Number(value).toFixed(2);
+const paperInputPrefix = 'trade-guardian-paper-inputs:';
+const emptyPaperForm = (underlying, date) => ({ underlying, date, expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
+const loadPaperForm = (date, underlying) => {
+  const empty = emptyPaperForm(underlying, date);
+  try {
+    const saved = JSON.parse(localStorage.getItem(`${paperInputPrefix}${date}:${underlying}`) || 'null');
+    if (!saved || typeof saved !== 'object') return empty;
+    return { ...empty, ...saved, underlying, targets: Array.isArray(saved.targets) && saved.targets.length === 5 ? saved.targets : empty.targets };
+  } catch { return empty; }
+};
+const purgeOldPaperForms = today => {
+  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(paperInputPrefix) && !key.startsWith(`${paperInputPrefix}${today}:`)) localStorage.removeItem(key);
+  }
+};
 const demoPositions = [
   { positionKey: 'NFO:NIFTY27DEC26000CE:I', symbol: 'NIFTY 27 DEC 26000 CE', exchange_segment: 'NFO', net_qty: 65, entryPrice: 124.5, ltp: 163.2, pnl: 2515.5, quote: { open_interest: 182300, average_price: 15120, best_buys: [{price:16300}], best_sells:[{price:16320}] }, protection: { stopLoss: 145, target: 190 }, quoteTime: Date.now() },
   { positionKey: 'MCX:GOLDM27DECFUT:I', symbol: 'GOLD MINI DEC FUT', exchange_segment: 'MCX', net_qty: 1, entryPrice: 71520, ltp: 71320, pnl: -200, quote: { open_interest: 7460, average_price: 71410, best_buys: [{price:71318}], best_sells:[{price:71325}] }, protection: null, quoteTime: Date.now() }
@@ -142,7 +158,37 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ underlying: 'NIFTY', date: todayIST(), expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
+  const [todayKey, setTodayKey] = useState(() => todayIST());
+  const [form, setForm] = useState(() => loadPaperForm(todayIST(), 'NIFTY'));
+  const dayRef = useRef(todayIST());
+  useEffect(() => {
+    const saveCurrent = () => {
+      try { localStorage.setItem(`${paperInputPrefix}${todayKey}:${form.underlying}`, JSON.stringify(form)); } catch {}
+    };
+    saveCurrent();
+  }, [form, todayKey]);
+  useEffect(() => {
+    purgeOldPaperForms(todayKey);
+    let timer;
+    const scheduleMidnightReset = () => {
+      const midnightToday = new Date(`${todayIST()}T00:00:00+05:30`).getTime();
+      const nextMidnight = midnightToday + 24 * 60 * 60 * 1000;
+      timer = setTimeout(() => {
+        const nextDay = todayIST();
+        if (nextDay !== dayRef.current) {
+          dayRef.current = nextDay;
+          purgeOldPaperForms(nextDay);
+          setTodayKey(nextDay);
+          setForm(current => emptyPaperForm(current.underlying, nextDay));
+          setRun(null);
+          setError('');
+        }
+        scheduleMidnightReset();
+      }, Math.max(1000, nextMidnight - Date.now() + 100));
+    };
+    scheduleMidnightReset();
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     let mounted = true;
     setCatalogLoading(true);
@@ -173,7 +219,7 @@ function PaperTrading() {
     : [...new Set(available.map(item => Number(item.strike)).filter(Number.isFinite))].sort((a, b) => a - b);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const changeUnderlying = value => setForm(old => ({ ...old, underlying: value, expiry: '', strike: '', lotSize: '' }));
+  const changeUnderlying = value => setForm(loadPaperForm(todayKey, value));
   const changeExpiry = value => {
     const next = catalog.contracts.find(item => item.expiry === value);
     setForm(old => ({ ...old, expiry: value, strike: '', lotSize: next?.lotSize ? String(next.lotSize) : '' }));
@@ -211,7 +257,7 @@ function PaperTrading() {
   return <div className="paper-layout">
     <section className="panel paper-form-panel">
       <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>{form.underlying === 'NIFTY' ? 'Nifty' : form.underlying === 'GOLDM' ? 'Gold Mini' : 'Gold'} option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
-      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. All entries, exits and P&amp;L are generated locally by this app.</p>
+      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. Inputs are saved per market in this browser and reset at midnight IST. All entries, exits and P&amp;L are generated locally by this app.</p>
       <form onSubmit={runBacktest}>
         <div className="paper-fields">
           <label>Market<select value={form.underlying} onChange={e => changeUnderlying(e.target.value)} disabled={catalogLoading}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM · Gold Mini · MCX</option></select></label>
