@@ -40,16 +40,13 @@ const emptyPaperForm = (underlying, date) => ({ underlying, date, expiry: '', st
 const loadPaperForm = (date, underlying) => {
   const empty = emptyPaperForm(underlying, date);
   try {
-    const saved = JSON.parse(localStorage.getItem(`${paperInputPrefix}${date}:${underlying}`) || 'null');
+    const stored = localStorage.getItem(`${paperInputPrefix}${date}:${underlying}`);
+    const legacy = !stored ? localStorage.getItem(`${paperInputPrefix}${todayIST()}:${underlying}`) : null;
+    const candidate = JSON.parse(stored || legacy || 'null');
+    const saved = candidate?.date === date ? candidate : null;
     if (!saved || typeof saved !== 'object') return empty;
     return { ...empty, ...saved, underlying, targets: restoreTargets(saved.targets, empty.targets) };
   } catch { return empty; }
-};
-const purgeOldPaperForms = today => {
-  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-    const key = localStorage.key(index);
-    if (key?.startsWith(paperInputPrefix) && !key.startsWith(`${paperInputPrefix}${today}:`)) localStorage.removeItem(key);
-  }
 };
 const emptyLiveNiftyForm = () => ({ expiry: '', strike: '', lots: '1', lotSize: '', high: '', low: '', targets: ['', '', '', '', '', ''] });
 const loadLiveNiftyForm = date => {
@@ -260,17 +257,15 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [todayKey, setTodayKey] = useState(() => todayIST());
   const [form, setForm] = useState(() => loadPaperForm(todayIST(), 'NIFTY'));
   const dayRef = useRef(todayIST());
   useEffect(() => {
     const saveCurrent = () => {
-      try { localStorage.setItem(`${paperInputPrefix}${todayKey}:${form.underlying}`, JSON.stringify(form)); } catch {}
+      try { localStorage.setItem(`${paperInputPrefix}${form.date}:${form.underlying}`, JSON.stringify(form)); } catch {}
     };
     saveCurrent();
-  }, [form, todayKey]);
+  }, [form]);
   useEffect(() => {
-    purgeOldPaperForms(todayKey);
     let timer;
     const scheduleMidnightReset = () => {
       const midnightToday = new Date(`${todayIST()}T00:00:00+05:30`).getTime();
@@ -279,9 +274,7 @@ function PaperTrading() {
         const nextDay = todayIST();
         if (nextDay !== dayRef.current) {
           dayRef.current = nextDay;
-          purgeOldPaperForms(nextDay);
-          setTodayKey(nextDay);
-          setForm(current => emptyPaperForm(current.underlying, nextDay));
+          setForm(current => loadPaperForm(nextDay, current.underlying));
           setRun(null);
           setError('');
         }
@@ -340,7 +333,15 @@ function PaperTrading() {
   const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const changeUnderlying = value => setForm(loadPaperForm(todayKey, value));
+  const changeUnderlying = value => setForm(loadPaperForm(form.date, value));
+  const changeDate = value => { setForm(loadPaperForm(value, form.underlying)); setRun(null); setError(''); };
+  const resetCurrentInputs = () => {
+    if (!window.confirm(`Reset saved ${form.underlying} inputs for ${form.date}? Other dates and markets will be kept.`)) return;
+    try { localStorage.removeItem(`${paperInputPrefix}${form.date}:${form.underlying}`); } catch {}
+    setForm(emptyPaperForm(form.underlying, form.date));
+    setRun(null);
+    setError('');
+  };
   const changeExpiry = value => {
     const next = catalog.contracts.find(item => item.expiry === value);
     if (form.underlying === 'GOLDM') setCatalog(old => ({ ...old, spotReference: null, spotMessage: 'Loading the selected GOLDM expiry’s futures reference…' }));
@@ -376,14 +377,15 @@ function PaperTrading() {
     finally { setBusy(false); }
   };
   const statusLabel = value => String(value || '').replaceAll('_', ' ');
+  const riskEstimate = run?.events?.find(item => item.type === 'TRADE_RISK_ESTIMATE');
   return <div className="paper-layout">
     <section className="panel paper-form-panel">
       <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>{form.underlying === 'NIFTY' ? 'Nifty' : form.underlying === 'GOLDM' ? 'Gold Mini' : 'Gold'} option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
-      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. Inputs are saved per market in this browser and reset at midnight IST. All entries, exits and P&amp;L are generated locally by this app.</p>
+      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. Inputs are saved in this browser separately for each market and replay date, including older dates. A new date starts with its own blank inputs; reset clears only the selected market/date.</p>
       <form onSubmit={runBacktest}>
         <div className="paper-fields">
           <label>Market<select value={form.underlying} onChange={e => changeUnderlying(e.target.value)} disabled={catalogLoading}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM · Gold Mini · MCX</option></select></label>
-          <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
+          <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => changeDate(e.target.value)} required/></label>
           <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
           <label>{form.underlying === 'NIFTY' ? 'NIFTY strike' : 'GOLDM option strike'}<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':form.underlying === 'GOLDM' && form.expiry && !catalog.spotReference ? catalog.spotMessage?.startsWith('Loading') ? 'Loading Gold Mini ATM strikes…' : 'GOLDM reference unavailable' : `No ${form.underlying} strikes for this date`}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{form.underlying === 'NIFTY' ? catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.' : catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} GOLDM futures close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'Load the selected expiry’s GOLDM futures price to locate ATM.'}</small></label>
           <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
@@ -397,13 +399,14 @@ function PaperTrading() {
         <div className="paper-rules"><b>Rules applied</b><span>A CE or PE candle’s entire range, including its wick, must be below Low (candle high &lt; Low). Then paper-buy the opposite option: if its signal-time close is above High, enter at that price + {form.underlying === 'NIFTY' ? '5' : '20'}; otherwise wait for the exact High (a later gap above High uses open + {form.underlying === 'NIFTY' ? '5' : '20'}). Initial Low stop remains the hard stop. A T1–T5 target touch books one lot when multiple lots remain. If a touched target’s completed candle closes back below that target, exit the remaining position at the candle close; a wick alone never moves the stop. After an accepted target close, move remaining protection to breakeven for later candles. After a completed close above T2, trail below a confirmed swing low with a volatility buffer; exit this trail only if a later completed 5-minute candle closes below it. T Final closes the remainder when touched. After a profitable target-rejection exit, allow one fresh-close reclaim entry at that rejected target, using the rejection candle’s buffered low as stop; require room and at least 1:1 reward to risk, with only one re-entry attempt per target level. Structure-trail re-entry remains risk-checked. GOLDM replays the MCX session from 09:00–23:59 IST; P&amp;L uses the SAHI contract price multiplier.</span></div>
         <div className="paper-disclaimer"><ShieldCheck size={15}/> Simulation only. This screen calls SAHI candle history; it does not call any SAHI order endpoint.</div>
         {error&&<div className="form-error paper-error">{error}</div>}
+        <button className="table-action paper-reset-button" type="button" onClick={resetCurrentInputs}>Reset this market and date’s inputs</button>
         <button className="primary-button" disabled={busy||catalogLoading||!catalog.archived||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
       </form>
     </section>
     <section className="panel paper-result-panel">
       <div className="panel-heading"><div><div className="eyebrow">RESULT</div><h2>{run ? statusLabel(run.status) : 'Today’s replay'}</h2></div>{run&&<span className={`paper-pnl ${run.grossPnl>=0?'positive':'negative'}`}>{money(run.grossPnl)}</span>}</div>
       {run ? <>
-        <div className="paper-summary"><div><span>CONTRACT</span><b>{run.underlying || 'NIFTY'} {run.expiry} {Number(run.strike).toLocaleString('en-IN')} · {run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>PRICE MULTIPLIER</span><b>{run.priceMultiplier ?? 1}×</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div><div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
+        <div className="paper-summary"><div><span>CONTRACT</span><b>{run.underlying || 'NIFTY'} {run.expiry} {Number(run.strike).toLocaleString('en-IN')} · {run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>PRICE MULTIPLIER</span><b>{run.priceMultiplier ?? 1}×</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div>{riskEstimate&&<div><span>EST. LOSS TO INITIAL STOP</span><b className="negative">{money(riskEstimate.risk)}</b></div>}<div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
         <div className="paper-events">{run.events.map((item,index)=><div className="paper-event" key={`${item.timestamp||'x'}-${index}`}><time>{item.timestamp?<><span>{time(item.timestamp)} candle</span><small>close {time(item.timestamp+5*60_000)}</small></>:'—'}</time><b>{statusLabel(item.type)}</b><span>{item.message}{item.pnl!=null?` · ${money(item.pnl)}`:''}</span></div>)}</div>
         <small className="paper-footnote">Each event shows the candle start and its 5-minute close time. The initial stop is checked intrabar; breakeven protection and structural trails apply from following candles. OHLC bars cannot reveal exact intrabar price order, so ambiguous initial stop/target candles use stop-first handling. Re-entry is limited to one profitable trail exit and a fresh reclaim with at least 1:1 reward to risk. Gross simulated P&amp;L excludes brokerage, taxes and slippage.</small>
       </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Choose NIFTY or GOLDM (Gold Mini), then select a date, expiry and strike and enter High, Low and targets.</span></div>}
@@ -484,7 +487,7 @@ function GoldmLiveMonitor({onReadPause,readPause}) {
   const rec=snapshot?.recommendation; const stateLabel=rec?.state?.replaceAll('_',' ')||'Waiting for setup';
   useEffect(()=>{
     if(!monitoring||!snapshot)return;
-    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','RISK_STOP_TIGHTENED','RISK_BUDGET_TOO_SMALL','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
+    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','TRADE_RISK_ESTIMATE','RISK_BUDGET_TOO_SMALL','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
     const fresh=(snapshot.run?.events||[]).filter(event=>importantTypes.has(event.type)).filter(event=>{const id=`${event.type}:${event.timestamp||'na'}:${event.target||''}:${event.price||''}`;if(seenAlertIds.current.has(id))return false;seenAlertIds.current.add(id);return true;});
     const state=snapshot.recommendation?.state||'';const alertStates=new Set(['WAITING_FOR_ENTRY','ENTRY_REVIEW','SIMULATED_POSITION_OPEN','EXIT_REVIEW','FRESH_ENTRY_REVIEW','FRESH_SIGNAL_WAITING','RISK_BLOCKED','RISK_DATA_UNAVAILABLE','RISK_RESERVATION_BLOCKED','DAILY_RISK_LOCK','RISK_BUDGET_TOO_SMALL']);
     const stateChanged=Boolean(state&&state!==lastAlertState.current&&alertStates.has(state));if(state)lastAlertState.current=state;
@@ -501,6 +504,6 @@ function GoldmLiveMonitor({onReadPause,readPause}) {
     {livePlan.armed&&<div className="manual-stop-alert"><b>Old GoldM automation is still armed</b><span>Do not start manual monitoring until you disarm it and check SAHI for any pending GoldM trigger order or open position. Disarming does not close a position.</span><label>Live-order arm key<input type="password" autoComplete="new-password" value={armKey} onChange={e=>setArmKey(e.target.value)} placeholder="Enter backend key to disarm"/></label><button className="table-action" type="button" disabled={liveBusy||!armKey} onClick={disarmLive}>{liveBusy?'Working…':'Disarm old GoldM automation'}</button></div>}
     <form onSubmit={event=>{event.preventDefault();if(!goldmSessionOpenNow()){setError('GoldM manual monitoring is available from 09:00 until 23:00 IST.');return;}setError('');setSnapshot(null);seenAlertIds.current.clear();lastAlertState.current='';prepareGoldmAudio();setMonitorSince(Date.now()-60_000);setMonitoring(true);}}><div className="paper-fields"><label>Option expiry<select value={form.expiry} onChange={e=>chooseExpiry(e.target.value)} required disabled={liveLocked||!catalog.archived}><option value="">Select expiry</option>{catalog.expiries.map(expiry=><option key={expiry} value={expiry}>{expiry}</option>)}</select></label><label>GOLDM option strike<select value={form.strike} onChange={e=>chooseStrike(e.target.value)} required disabled={liveLocked||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':'Waiting for today’s GOLDM spot'}</option>{strikeOptions.map(strike=>{const distance=strikeOptions.indexOf(atmStrike)-strikeOptions.indexOf(strike);const label=strike===atmStrike?'· ATM':distance>0?`· ITM for CE / OTM for PE (${distance} step${distance===1?'':'s'})`:`· OTM for CE / ITM for PE (${Math.abs(distance)} step${Math.abs(distance)===1?'':'s'})`;return <option key={strike} value={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{catalog.spotReference?`Five strikes centered on ${time(catalog.spotReference.timestamp)} GOLDM futures close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.`:catalog.spotMessage||'The current GOLDM futures reference is not available yet.'}</small></label><label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setValue('lots',e.target.value)} required disabled={liveLocked}/></label><label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e=>setValue('lotSize',e.target.value)} required disabled={liveLocked}/><small>{chosen?`SAHI master: ${chosen.lotSize} units`:'Select expiry and strike to load lot size.'}</small></label><label>High · entry premium<input type="number" min="0.01" step="0.01" value={form.high} onChange={e=>setValue('high',e.target.value)} onBlur={()=>setValue('high',fixedPrice(form.high))} required disabled={liveLocked}/></label><label>Low · stop premium<input type="number" min="0.01" step="0.01" value={form.low} onChange={e=>setValue('low',e.target.value)} onBlur={()=>setValue('low',fixedPrice(form.low))} required disabled={liveLocked}/></label>{form.targets.map((target,index)=><label key={index}>{index<5?`Target ${index+1}`:'T Final'}<input type="number" min="0.01" step="0.01" value={target} onChange={e=>setTarget(index,e.target.value)} onBlur={()=>setTarget(index,fixedPrice(target))} required disabled={liveLocked}/></label>)}</div>
     <div className="paper-rules"><b>MANUAL GOLDM RULES</b><span>Signal: a completed 5-minute CE or PE candle’s entire range must be below Low. Buy the opposite leg using your trigger-limit rule (₹0.50 gap). Initial stop is Low. Follow each target, candle-close trail, reversal exit, and fresh-signal prompt shown on the right. Check the actual order and position in SAHI after every manual action.</span></div>{!catalog.archived&&<div className="form-error">{catalog.message||'SAHI GoldM contracts are not available.'}</div>}{error&&<div className="form-error">{error}</div>}<button className="primary-button" type="submit" disabled={!canStart||liveLocked||livePlan.armed||apiReadsStopped}>{monitoring?'GoldM signals active…':'Start GoldM manual monitor'} <Activity size={15}/></button>{monitoring&&<button className="table-action" type="button" style={{width:'100%',marginTop:8}} onClick={()=>{setMonitoring(false);setSnapshot(null);}}>Stop GoldM monitor</button>}{apiReadsStopped&&<div className="paper-footnote" style={{marginTop:8}}>SAHI reads are paused. Resume API reads before starting or continuing signal monitoring.</div>}</form>
-    </section><section className="panel paper-result-panel"><div className="panel-heading"><div><div className="eyebrow">GOLDM · MANUAL ACTION GUIDE</div><h2>{stateLabel}</h2></div>{monitoring&&<span className="quiet-label"><span className="tiny-dot green"/>READ ONLY</span>}</div>{snapshot?<><div className="paper-summary"><div><span>CE LTP</span><b>{ltp('ce')==null?'—':money(ltp('ce'))}</b></div><div><span>PE LTP</span><b>{ltp('pe')==null?'—':money(ltp('pe'))}</b></div><div><span>BREAK LEG</span><b>{rec.breakSide||'Waiting for full-range break'}</b></div><div><span>BUY LEG</span><b>{rec.entrySide||'—'}</b></div><div><span>ENTRY REFERENCE</span><b>{rec.suggestedEntry!=null?money(rec.suggestedEntry):rec.simulatedEntry!=null?money(rec.simulatedEntry):money(form.high)}</b></div><div><span>STOP / TRAIL</span><b>{rec.simulatedStop==null?'—':money(rec.simulatedStop)}</b></div>{rec.simulatedExit!=null&&<div><span>EXIT REFERENCE</span><b>{money(rec.simulatedExit)}</b></div>}{rec.unrealizedPnl!=null&&<div><span>MODEL P&amp;L · VERIFY IN SAHI</span><b className={rec.unrealizedPnl>=0?'positive':'negative'}>{money(rec.unrealizedPnl)}</b></div>}</div><div className="paper-rules goldm-next-step"><b>WHAT TO DO NOW · MANUAL IN SAHI</b><span>{rec.nextStep}</span>{rec.suggestedTrigger!=null&&<span>Trigger ₹{money(rec.suggestedTrigger)} · limit ₹{money(rec.suggestedLimit)}</span>}</div><div className="paper-events">{(snapshot.run.events||[]).slice(-10).map((event,index)=><div className="paper-event" key={`${event.timestamp||'x'}-${event.type}-${index}`}><time>{event.timestamp?<><span>{time(event.timestamp)} bar</span><small>close {time(event.timestamp+5*60_000)}</small></>:'—'}</time><b>{event.type.replaceAll('_',' ')}</b><span>{event.message}</span></div>)}</div>{checkedAt&&<small className="paper-footnote">Last checked {time(checkedAt)} · 30-second refresh · this tab must remain open.</small>}</>:<div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter levels to begin manual monitoring</b><span>No GoldM broker orders will be sent by this page.</span></div>}</section></div>;
+    </section><section className="panel paper-result-panel"><div className="panel-heading"><div><div className="eyebrow">GOLDM · MANUAL ACTION GUIDE</div><h2>{stateLabel}</h2></div>{monitoring&&<span className="quiet-label"><span className="tiny-dot green"/>READ ONLY</span>}</div>{snapshot?<><div className="paper-summary"><div><span>CE LTP</span><b>{ltp('ce')==null?'—':money(ltp('ce'))}</b></div><div><span>PE LTP</span><b>{ltp('pe')==null?'—':money(ltp('pe'))}</b></div><div><span>BREAK LEG</span><b>{rec.breakSide||'Waiting for full-range break'}</b></div><div><span>BUY LEG</span><b>{rec.entrySide||'—'}</b></div><div><span>ENTRY REFERENCE</span><b>{rec.suggestedEntry!=null?money(rec.suggestedEntry):rec.simulatedEntry!=null?money(rec.simulatedEntry):money(form.high)}</b></div><div><span>STOP / TRAIL</span><b>{rec.simulatedStop==null?'—':money(rec.simulatedStop)}</b></div>{rec.estimatedRisk!=null&&<div><span>EST. LOSS TO INITIAL LOW</span><b className="negative">{money(rec.estimatedRisk)}</b></div>}{rec.simulatedExit!=null&&<div><span>EXIT REFERENCE</span><b>{money(rec.simulatedExit)}</b></div>}{rec.unrealizedPnl!=null&&<div><span>MODEL P&amp;L · VERIFY IN SAHI</span><b className={rec.unrealizedPnl>=0?'positive':'negative'}>{money(rec.unrealizedPnl)}</b></div>}</div><div className="paper-rules goldm-next-step"><b>WHAT TO DO NOW · MANUAL IN SAHI</b><span>{rec.nextStep}</span>{rec.suggestedTrigger!=null&&<span>Trigger ₹{money(rec.suggestedTrigger)} · limit ₹{money(rec.suggestedLimit)}</span>}</div><div className="paper-events">{(snapshot.run.events||[]).slice(-10).map((event,index)=><div className="paper-event" key={`${event.timestamp||'x'}-${event.type}-${index}`}><time>{event.timestamp?<><span>{time(event.timestamp)} bar</span><small>close {time(event.timestamp+5*60_000)}</small></>:'—'}</time><b>{event.type.replaceAll('_',' ')}</b><span>{event.message}</span></div>)}</div>{checkedAt&&<small className="paper-footnote">Last checked {time(checkedAt)} · 30-second refresh · this tab must remain open.</small>}</>:<div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter levels to begin manual monitoring</b><span>No GoldM broker orders will be sent by this page.</span></div>}</section></div>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
