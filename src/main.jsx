@@ -49,7 +49,7 @@ function App() {
         if (mounted) { setData(d); setEngines(e); setDemo(!d.status?.configured); }
       } catch { if (mounted) setDemo(true); }
     };
-    load(); const poll = setInterval(load, 2500); const clock = setInterval(() => setNow(Date.now()), 1000);
+    load(); const poll = setInterval(load, 15000); const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => { mounted = false; clearInterval(poll); clearInterval(clock); };
   }, []);
   const sample = demo || !data;
