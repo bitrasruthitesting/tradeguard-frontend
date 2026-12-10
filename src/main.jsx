@@ -484,9 +484,9 @@ function GoldmLiveMonitor({onReadPause,readPause}) {
   const rec=snapshot?.recommendation; const stateLabel=rec?.state?.replaceAll('_',' ')||'Waiting for setup';
   useEffect(()=>{
     if(!monitoring||!snapshot)return;
-    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
+    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','RISK_STOP_TIGHTENED','RISK_BUDGET_TOO_SMALL','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
     const fresh=(snapshot.run?.events||[]).filter(event=>importantTypes.has(event.type)).filter(event=>{const id=`${event.type}:${event.timestamp||'na'}:${event.target||''}:${event.price||''}`;if(seenAlertIds.current.has(id))return false;seenAlertIds.current.add(id);return true;});
-    const state=snapshot.recommendation?.state||'';const alertStates=new Set(['WAITING_FOR_ENTRY','ENTRY_REVIEW','SIMULATED_POSITION_OPEN','EXIT_REVIEW','FRESH_ENTRY_REVIEW','FRESH_SIGNAL_WAITING','RISK_BLOCKED']);
+    const state=snapshot.recommendation?.state||'';const alertStates=new Set(['WAITING_FOR_ENTRY','ENTRY_REVIEW','SIMULATED_POSITION_OPEN','EXIT_REVIEW','FRESH_ENTRY_REVIEW','FRESH_SIGNAL_WAITING','RISK_BLOCKED','RISK_DATA_UNAVAILABLE','RISK_RESERVATION_BLOCKED','DAILY_RISK_LOCK','RISK_BUDGET_TOO_SMALL']);
     const stateChanged=Boolean(state&&state!==lastAlertState.current&&alertStates.has(state));if(state)lastAlertState.current=state;
     if(!fresh.length&&!stateChanged)return;
     if(!soundMuted)playGoldmAlertSound();
