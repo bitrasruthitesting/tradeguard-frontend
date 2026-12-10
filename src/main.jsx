@@ -199,7 +199,7 @@ function PaperTrading() {
       setForm(old => {
         const strikeChoices = contracts.underlying === 'NIFTY'
           ? strikesNearAtm(contracts.contracts || [], old.expiry, contracts.spotReference?.price)
-          : [...new Set((contracts.contracts || []).filter(item => item.expiry === old.expiry).map(item => Number(item.strike)))];
+          : [];
         const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike) && strikeChoices.includes(Number(item.strike)));
         const expiry = stillExists ? old.expiry : (contracts.expiries?.[0] || '');
         const firstForExpiry = contracts.contracts?.find(item => item.expiry === expiry);
@@ -210,18 +210,38 @@ function PaperTrading() {
     return () => { mounted = false; };
   }, [form.date, form.underlying]);
   useEffect(() => {
+    if (form.underlying !== 'GOLDM' || !catalog.archived || catalog.catalogDate !== form.date || !form.expiry) return undefined;
+    let mounted = true;
+    setCatalog(old => ({ ...old, spotReference: null, spotMessage: 'Loading the selected GOLDM expiry’s futures reference…' }));
+    fetch(`${API}/api/paper/contracts?underlying=GOLDM&date=${encodeURIComponent(form.date)}&expiry=${encodeURIComponent(form.expiry)}`)
+      .then(response => response.json())
+      .then(result => {
+        if (!mounted) return;
+        setCatalog(old => ({ ...old, spotReference: result.spotReference || null, spotMessage: result.spotMessage || result.error || '' }));
+        if (result.spotReference?.price != null) setForm(old => {
+          if (old.underlying !== 'GOLDM' || old.date !== form.date || old.expiry !== form.expiry) return old;
+          const choices = strikesNearAtm(catalog.contracts, form.expiry, result.spotReference.price);
+          if (choices.includes(Number(old.strike))) return old;
+          const strike = nearestStrike(catalog.contracts, form.expiry, result.spotReference.price);
+          const selected = catalog.contracts.find(item => item.expiry === form.expiry && Number(item.strike) === Number(strike));
+          return { ...old, strike: strike == null ? '' : String(strike), lotSize: selected?.lotSize ? String(selected.lotSize) : old.lotSize };
+        });
+      })
+      .catch(() => { if (mounted) setCatalog(old => ({ ...old, spotReference: null, spotMessage: 'Could not load the selected GOLDM futures reference.' })); });
+    return () => { mounted = false; };
+  }, [form.underlying, form.date, form.expiry, catalog.archived]);
+  useEffect(() => {
     fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns((saved.runs || []).filter(item => item.underlying !== 'GOLD'))).catch(() => {});
   }, []);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
   const atmStrike = nearestStrike(available, form.expiry, catalog.spotReference?.price);
-  const strikeOptions = form.underlying === 'NIFTY'
-    ? strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price)
-    : [...new Set(available.map(item => Number(item.strike)).filter(Number.isFinite))].sort((a, b) => a - b);
+  const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
   const changeUnderlying = value => setForm(loadPaperForm(todayKey, value));
   const changeExpiry = value => {
     const next = catalog.contracts.find(item => item.expiry === value);
+    if (form.underlying === 'GOLDM') setCatalog(old => ({ ...old, spotReference: null, spotMessage: 'Loading the selected GOLDM expiry’s futures reference…' }));
     setForm(old => ({ ...old, expiry: value, strike: '', lotSize: next?.lotSize ? String(next.lotSize) : '' }));
   };
   const changeStrike = value => {
@@ -263,7 +283,7 @@ function PaperTrading() {
           <label>Market<select value={form.underlying} onChange={e => changeUnderlying(e.target.value)} disabled={catalogLoading}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM · Gold Mini · MCX</option></select></label>
           <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => update('date', e.target.value)} required/></label>
           <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
-          <label>{form.underlying === 'NIFTY' ? 'NIFTY strike' : `${form.underlying} option strike`}<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':`No ${form.underlying} strikes for this date`}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = form.underlying !== 'NIFTY' ? '' : strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{form.underlying === 'NIFTY' ? catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.' : catalog.spotMessage || 'Showing all strikes for the selected MCX expiry.'}</small></label>
+          <label>{form.underlying === 'NIFTY' ? 'NIFTY strike' : 'GOLDM option strike'}<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':form.underlying === 'GOLDM' && form.expiry && !catalog.spotReference ? catalog.spotMessage?.startsWith('Loading') ? 'Loading Gold Mini ATM strikes…' : 'GOLDM reference unavailable' : `No ${form.underlying} strikes for this date`}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{form.underlying === 'NIFTY' ? catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.' : catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} GOLDM futures close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'Load the selected expiry’s GOLDM futures price to locate ATM.'}</small></label>
           <label>Number of lots<input type="number" min="1" step="1" value={form.lots} onChange={e => update('lots', e.target.value)} required/></label>
           <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e => update('lotSize', e.target.value)} required/><small>{chosen ? `SAHI master: ${chosen.lotSize} units · editable for this paper run` : 'Choose an expiry and strike to load the contract lot size.'}</small></label>
           <label>High · option premium<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.high} onChange={e => update('high', e.target.value)} onBlur={() => update('high', fixedPrice(form.high))} required placeholder="e.g. 120.00"/></label>
