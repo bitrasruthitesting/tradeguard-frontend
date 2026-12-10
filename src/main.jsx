@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Eye, Gauge, LockKeyhole, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Waves } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Eye, Gauge, LockKeyhole, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Waves } from 'lucide-react';
 import './styles.css';
 import './paper.css';
 import './paperArchive.css';
@@ -22,6 +22,15 @@ const strikesNearAtm = (contracts, expiry, spot) => {
 };
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const fixedPrice = value => value === '' || !Number.isFinite(Number(value)) ? value : Number(value).toFixed(2);
+const durationLabel = seconds => {
+  const value = Math.max(0, Math.ceil(seconds));
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor((value % 3600) / 60);
+  const remainder = value % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m ${remainder}s`;
+  return `${remainder}s`;
+};
 const paperInputPrefix = 'trade-guardian-paper-inputs:';
 const liveNiftyInputPrefix = 'trade-guardian-live-nifty:';
 const emptyPaperForm = (underlying, date) => ({ underlying, date, expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', ''], lots: '1', lotSize: '' });
@@ -73,16 +82,39 @@ function App() {
   const [toast, setToast] = useState('');
   const [now, setNow] = useState(Date.now());
   const [demo, setDemo] = useState(false);
+  const [readPause, setReadPause] = useState({ manualPaused: false, cooldownActive: false, cooldownUntil: 0, retryAfterSeconds: 0, endpoints: [] });
+  const loadRef = useRef(null);
   useEffect(() => {
     let mounted = true;
+    let timer;
     const load = async () => {
+      clearTimeout(timer);
+      let nextDelay = 15000;
       try {
+        const health = await fetch(`${API}/api/health`).then(r => r.json());
+        const backendPause = health.readPause || { manualPaused: false, cooldownActive: false, cooldownUntil: 0, endpoints: [] };
+        if (mounted) setReadPause(backendPause);
+        if (backendPause.cooldownUntil > Date.now()) {
+          nextDelay = Math.max(500, backendPause.cooldownUntil - Date.now() + 300);
+          return;
+        }
+        if (backendPause.manualPaused) {
+          nextDelay = 5000;
+          return;
+        }
         const [d, e] = await Promise.all([fetch(`${API}/api/dashboard`).then(r => r.json()), fetch(`${API}/api/engines`).then(r => r.json())]);
-        if (mounted) { setData(d); setEngines(e); setDemo(!d.status?.configured); }
+        if (mounted) {
+          setData(d); setEngines(e); setDemo(!d.status?.configured);
+          if (d.readPause) setReadPause(d.readPause);
+          if (d.readPause?.cooldownUntil > Date.now()) nextDelay = Math.max(500, d.readPause.cooldownUntil - Date.now() + 300);
+          else if (d.readPause?.manualPaused) nextDelay = 5000;
+        }
       } catch { if (mounted) setDemo(true); }
+      finally { if (mounted) timer = setTimeout(load, nextDelay); }
     };
-    load(); const poll = setInterval(load, 15000); const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => { mounted = false; clearInterval(poll); clearInterval(clock); };
+    loadRef.current = load;
+    load(); const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { mounted = false; clearTimeout(timer); clearInterval(clock); loadRef.current = null; };
   }, []);
   const sample = demo || !data;
   const positions = sample ? samplePositions : (data.positions || []);
@@ -100,6 +132,17 @@ function App() {
   };
   const sendDiscipline = async type => { if (!sample) await fetch(`${API}/api/discipline/event`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({type}) }); setToast('Discipline reminder added'); setTimeout(()=>setToast(''),2500); };
   const enginesOn = engines.filter(e => e.state === 'active').length;
+  const cooldownSeconds = readPause.cooldownUntil > now ? Math.ceil((readPause.cooldownUntil - now) / 1000) : 0;
+  const toggleReadPause = async () => {
+    if (cooldownSeconds || (readPause.livePlanArmed && !readPause.manualPaused)) return;
+    try {
+      const response = await fetch(`${API}/api/control/read-pause`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paused: !readPause.manualPaused }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Could not change API polling state.');
+      setReadPause(body);
+      if (!body.manualPaused) loadRef.current?.();
+    } catch (error) { setToast(error.message); setTimeout(() => setToast(''), 4000); }
+  };
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -118,7 +161,7 @@ function App() {
       <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'SAHI linked':sample?'Preview mode':'Connection needs attention'}</span><button onClick={()=>setTab('engines')} aria-label="Connection details"><ChevronDown size={15}/></button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':'Intelligence'}</b></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
+      <header className="topbar"><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':'Intelligence'}</b></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live NIFTY plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
       <div className="content">
         <section className="hero-row"><div><div className="eyebrow"><span className="live-dot"/> GUARDIAN STATUS</div><h1>{critical ? 'Your attention is needed.' : 'Your risk is within view.'}</h1><p>{critical ? `${critical} immediate ${critical===1?'alert requires':'alerts require'} a decision.` : 'SAHI watches the detail. You see the decisions that matter.'}</p></div><div className={`hero-status ${connected?'safe':''}`}><div className="status-icon">{critical?<ShieldAlert size={20}/>:<ShieldCheck size={20}/>}</div><div><b>{critical?'Review critical alerts':connected?'Monitoring positions':sample?'Preview mode':'Connecting to SAHI'}</b><span>{sample?'Connect your read-only SAHI API to show your account':`${enginesOn} monitoring engines active`}</span></div></div></section>
         {sample&&<div className="preview-note"><Sparkles size={15}/><span><b>Preview mode</b> — sample positions and alerts show the intended experience. Add your rotated SAHI credentials in the backend <code>.env</code> to connect live data.</span></div>}
@@ -132,7 +175,7 @@ function App() {
         {tab==='orders'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">READ ONLY · SAHI</div><h2>Order activity</h2></div><span className="quiet-label">Filled and pending orders</span></div><Orders data={data} sample={sample}/></section>}
         {tab==='engines'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">BACKGROUND INTELLIGENCE</div><h2>What SAHI is watching</h2></div><span className="quiet-label"><Eye size={14}/> Detail stays in the background</span></div><div className="engine-grid">{(engines.length?engines:[]).map((e,i)=><div className="engine-item" key={e.name}><div className="engine-icon">{[<Activity/>,<Waves/>,<Gauge/>,<SlidersHorizontal/>,<Shield/>,<Radio/>,<LockKeyhole/>][i%7]}</div><div><b>{e.name}</b><span>{e.note || 'Combining market signals to avoid noisy alerts.'}</span></div><span className={`engine-state ${e.state}`}>{e.state==='active'?'ACTIVE':e.state==='read-only'?'READ ONLY':e.state==='paper-only'?'PAPER ONLY':e.state==='limited'?'LIMITED':'SETUP'}</span></div>)}{sample&&!engines.length&&<div className="system-note"><CircleAlert size={17}/>Connect the backend to inspect monitoring engine status.</div>}</div><div className="boundary-note"><ShieldCheck size={18}/><div><b>Read-only by design</b><span>SAHI can observe orders and positions but does not place, change, or cancel broker orders. Stops and targets saved here are alert thresholds, not exchange orders.</span></div></div></section>}
         {tab==='paper'&&<PaperTrading/>}
-        {tab==='niftyLive'&&<NiftyLiveMonitor/>}
+        {tab==='niftyLive'&&<NiftyLiveMonitor onReadPause={setReadPause} readPause={readPause}/>}
         <footer className="footer"><span>SAHI · Trade Guardian</span><span>Observe everything. Alert only when necessary.</span><span>Personal risk tool · No guarantee of results</span></footer>
       </div>
     </main>
@@ -326,16 +369,17 @@ function PaperTrading() {
   </div>;
 }
 
-function NiftyLiveMonitor() {
+function NiftyLiveMonitor({onReadPause,readPause}) {
   const [catalog,setCatalog]=useState({contracts:[],expiries:[],archived:false,message:'',spotReference:null,spotMessage:''});
   const [liveDay,setLiveDay]=useState(()=>todayIST()); const liveDayRef=useRef(liveDay);
   const [form,setForm]=useState(()=>loadLiveNiftyForm(todayIST()));
   const [monitoring,setMonitoring]=useState(false); const [monitorSince,setMonitorSince]=useState(null); const [snapshot,setSnapshot]=useState(null); const [error,setError]=useState(''); const [checkedAt,setCheckedAt]=useState(null);
   const [livePlan,setLivePlan]=useState({enabled:false,armed:false,state:'DISARMED',message:'Loading live execution status…'}); const [armKey,setArmKey]=useState(''); const [confirmLive,setConfirmLive]=useState(false); const [liveBusy,setLiveBusy]=useState(false);
+  const apiReadsStopped=readPause.manualPaused||readPause.cooldownActive;
   useEffect(()=>{try{localStorage.setItem(`${liveNiftyInputPrefix}${liveDay}`,JSON.stringify(form));}catch{}},[form,liveDay]);
   useEffect(()=>{purgeOldLiveNiftyForms(liveDay);let timer;const scheduleMidnight=()=>{const midnight=new Date(`${todayIST()}T00:00:00+05:30`).getTime();timer=setTimeout(()=>{const nextDay=todayIST();if(nextDay!==liveDayRef.current){liveDayRef.current=nextDay;purgeOldLiveNiftyForms(nextDay);setLiveDay(nextDay);setForm(emptyLiveNiftyForm());setMonitoring(false);setSnapshot(null);setError('');setConfirmLive(false);}scheduleMidnight();},Math.max(1000,midnight+24*60*60*1000-Date.now()+100));};scheduleMidnight();return()=>clearTimeout(timer);},[]);
-  useEffect(()=>{let mounted=true;fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(todayIST())}`).then(r=>r.json()).then(result=>{if(!mounted)return;setCatalog(result);setForm(old=>{const expiry=result.expiries?.includes(old.expiry)?old.expiry:(result.expiries?.[0]||'');const choices=strikesNearAtm(result.contracts||[],expiry,result.spotReference?.price);const strike=choices.includes(Number(old.strike))?Number(old.strike):nearestStrike(result.contracts||[],expiry,result.spotReference?.price);const selected=result.contracts?.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));return {...old,expiry,strike:strike==null?'':String(strike),lotSize:selected?.lotSize?String(selected.lotSize):old.lotSize};});}).catch(()=>mounted&&setError('Could not load today’s SAHI NIFTY contracts.'));return()=>{mounted=false;};},[]);
-  useEffect(()=>{let mounted=true;const refresh=()=>fetch(`${API}/api/nifty/live-plan`).then(r=>{if(!r.ok)throw new Error(`NIFTY live status unavailable (HTTP ${r.status}). Check backend routing and live-order settings.`);return r.json();}).then(value=>mounted&&setLivePlan(value)).catch(error=>mounted&&setLivePlan({enabled:false,armed:false,state:'LOCKED',message:error.message||'NIFTY live status is unavailable.'}));refresh();const timer=setInterval(refresh,10000);return()=>{mounted=false;clearInterval(timer);};},[]);
+  useEffect(()=>{if(apiReadsStopped)return;let mounted=true;fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(todayIST())}`).then(r=>r.json()).then(result=>{if(!mounted)return;setCatalog(result);setForm(old=>{const expiry=result.expiries?.includes(old.expiry)?old.expiry:(result.expiries?.[0]||'');const choices=strikesNearAtm(result.contracts||[],expiry,result.spotReference?.price);const strike=choices.includes(Number(old.strike))?Number(old.strike):nearestStrike(result.contracts||[],expiry,result.spotReference?.price);const selected=result.contracts?.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));return {...old,expiry,strike:strike==null?'':String(strike),lotSize:selected?.lotSize?String(selected.lotSize):old.lotSize};});}).catch(()=>mounted&&setError('Could not load today’s SAHI NIFTY contracts.'));return()=>{mounted=false;};},[apiReadsStopped]);
+  useEffect(()=>{if(apiReadsStopped)return;let mounted=true;const refresh=()=>fetch(`${API}/api/nifty/live-plan`).then(r=>{if(!r.ok)throw new Error(`NIFTY live status unavailable (HTTP ${r.status}). Check backend routing and live-order settings.`);return r.json();}).then(value=>mounted&&setLivePlan(value)).catch(error=>mounted&&setLivePlan({enabled:false,armed:false,state:'LOCKED',message:error.message||'NIFTY live status is unavailable.'}));refresh();const timer=setInterval(refresh,10000);return()=>{mounted=false;clearInterval(timer);};},[apiReadsStopped]);
   const contracts=catalog.contracts.filter(item=>item.expiry===form.expiry); const atmStrike=nearestStrike(contracts,form.expiry,catalog.spotReference?.price); const strikeOptions=strikesNearAtm(catalog.contracts,form.expiry,catalog.spotReference?.price); const chosen=contracts.find(item=>Number(item.strike)===Number(form.strike));
   const setValue=(key,value)=>setForm(old=>({...old,[key]:value}));
   const chooseExpiry=value=>{const strike=nearestStrike(catalog.contracts,value,catalog.spotReference?.price);const next=catalog.contracts.find(item=>item.expiry===value&&Number(item.strike)===Number(strike));setForm(old=>({...old,expiry:value,strike:strike==null?'':String(strike),lotSize:next?.lotSize?String(next.lotSize):''}));};
@@ -347,13 +391,13 @@ function NiftyLiveMonitor() {
   const readiness=livePlan.armed?'LIVE PLAN ARMED':!livePlan.enabled?`NOT READY · ${livePlan.state==='LOCKED'?livePlan.message:'live execution disabled; check LIVE_ORDERS_ENABLED, LIVE_ORDER_ARM_KEY, SAHI credentials, and backend routing'}`:!catalog.archived?'NOT READY · today’s SAHI NIFTY contract list is unavailable':!contractValid?'NOT READY · select a valid strike and SAHI lot size':!levelsValid?'NOT READY · require Low below High and five increasing targets above High':!canStart?'NOT READY · complete all required plan inputs':'INPUT PREFLIGHT PASSED · broker checks still run when you arm';
   const liveLocked=monitoring||livePlan.armed;
   const livePayload=()=>({...form,date:todayIST(),strike:Number(form.strike),lots:Number(form.lots),lotSize:Number(form.lotSize),high:Number(form.high),low:Number(form.low),targets:form.targets.map(Number)});
-  const armLive=async()=>{setLiveBusy(true);setError('');try{const response=await fetch(`${API}/api/nifty/live-plan/arm`,{method:'POST',headers:{'content-type':'application/json','X-Live-Order-Key':armKey.trim()},body:JSON.stringify(livePayload())});const body=await response.json();if(!response.ok)throw new Error(body.error||'Could not arm the NIFTY plan.');setLivePlan(body);setArmKey('');setMonitoring(false);setConfirmLive(false);}catch(e){setError(e.message);}finally{setLiveBusy(false);}};
+  const armLive=async()=>{setLiveBusy(true);setError('');try{const response=await fetch(`${API}/api/nifty/live-plan/arm`,{method:'POST',headers:{'content-type':'application/json','X-Live-Order-Key':armKey.trim()},body:JSON.stringify(livePayload())});const body=await response.json();if(body.readPause)onReadPause(body.readPause);if(!response.ok)throw new Error(body.error||'Could not arm the NIFTY plan.');setLivePlan(body);setArmKey('');setMonitoring(false);setConfirmLive(false);}catch(e){setError(e.message);}finally{setLiveBusy(false);}};
   const disarmLive=async()=>{setLiveBusy(true);setError('');try{const response=await fetch(`${API}/api/nifty/live-plan/disarm`,{method:'POST',headers:{'X-Live-Order-Key':armKey.trim()}});const body=await response.json();if(!response.ok)throw new Error(body.error||'Could not disarm the plan.');setLivePlan(body);setArmKey('');}catch(e){setError(e.message);}finally{setLiveBusy(false);}};
   useEffect(()=>{
-    if(!monitoring)return;let mounted=true;let inFlight=false;
+    if(!monitoring||apiReadsStopped)return;let mounted=true;let inFlight=false;
     const refresh=async()=>{if(inFlight)return;inFlight=true;try{const response=await fetch(`${API}/api/nifty/live-monitor`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...form,monitorSince,strike:Number(form.strike),lots:Number(form.lots),lotSize:Number(form.lotSize),high:Number(form.high),low:Number(form.low),targets:form.targets.map(Number)})});const body=await response.json();if(!response.ok)throw new Error(body.error||'Live monitor refresh failed.');if(mounted){setSnapshot(body);setError('');setCheckedAt(Date.now());}}catch(e){if(mounted)setError(e.message);}finally{inFlight=false;}};
     refresh();const timer=setInterval(refresh,10000);return()=>{mounted=false;clearInterval(timer);};
-  },[monitoring,form,monitorSince]);
+  },[monitoring,form,monitorSince,apiReadsStopped]);
   const ltp=side=>{const paise=snapshot?.liveQuotes?.[side]?.last_trade_price;return paise==null?null:paise/100;};
   const rec=snapshot?.recommendation; const stateLabel=rec?.state?.replaceAll('_',' ')||'Waiting for setup';
   return <div className="paper-layout"><section className="panel paper-form-panel"><div className="panel-heading"><div><div className="eyebrow">NIFTY LIVE PLAN · SAHI ORDERS</div><h2>Today’s strategy inputs</h2></div><span className={`engine-state ${livePlan.armed?'active-state':'paper-state'}`}>{livePlan.armed?'PLAN ARMED':livePlan.enabled?'LIVE LOCKED':'LIVE DISABLED'}</span></div><p className="paper-intro">Enter today’s option levels. Inputs save in this browser and reset at midnight IST. The VPS checks completed 5-minute candles and monitors order status every 10 seconds after you arm the plan.</p><div className="boundary-note"><ShieldCheck size={18}/><div><b>Real broker orders</b><span>Arming authorizes this VPS to submit NIFTY option entries, protective stops, stop updates, and exits automatically. Disarming does not close an open position; verify all fills and stops in SAHI.</span></div></div><form onSubmit={event=>{event.preventDefault();setError('');setSnapshot(null);setMonitorSince(Date.now()-60_000);setMonitoring(true);}}><div className="paper-fields"><label>Option expiry<select value={form.expiry} onChange={e=>chooseExpiry(e.target.value)} required disabled={liveLocked||!catalog.archived}><option value="">Select expiry</option>{catalog.expiries.map(expiry=><option key={expiry} value={expiry}>{expiry}</option>)}</select></label><label>NIFTY strike<select value={form.strike} onChange={e=>chooseStrike(e.target.value)} required disabled={liveLocked||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':'Waiting for today’s NIFTY spot'}</option>{strikeOptions.map(strike=>{const distance=strikeOptions.indexOf(atmStrike)-strikeOptions.indexOf(strike);const label=strike===atmStrike?'· ATM':distance>0?'· ITM for CE / OTM for PE ('+distance+' step'+(distance===1?'':'s')+')':'· OTM for CE / ITM for PE ('+Math.abs(distance)+' step'+(Math.abs(distance)===1?'':'s')+')';return <option key={strike} value={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{catalog.spotReference?'Five strikes centered on '+time(catalog.spotReference.timestamp)+' NIFTY spot close ₹'+catalog.spotReference.price.toLocaleString('en-IN')+'.':catalog.spotMessage||'The current NIFTY spot reference is not available yet.'}</small></label><label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setValue('lots',e.target.value)} required disabled={liveLocked}/></label><label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e=>setValue('lotSize',e.target.value)} required disabled={liveLocked}/><small>{chosen?`SAHI master: ${chosen.lotSize} units`:'Enter strike to load its units per lot.'}</small></label><label>High · entry premium<input type="number" min="0.01" step="0.01" value={form.high} onChange={e=>setValue('high',e.target.value)} onBlur={()=>setValue('high',fixedPrice(form.high))} required disabled={liveLocked}/></label><label>Low · stop premium<input type="number" min="0.01" step="0.01" value={form.low} onChange={e=>setValue('low',e.target.value)} onBlur={()=>setValue('low',fixedPrice(form.low))} required disabled={liveLocked}/></label>{form.targets.map((target,index)=><label key={index}>Target {index+1}<input type="number" min="0.01" step="0.01" value={target} onChange={e=>setTarget(index,e.target.value)} onBlur={()=>setTarget(index,fixedPrice(target))} required disabled={liveLocked}/></label>)}</div>{!catalog.archived&&<div className="form-error">{catalog.message||'SAHI contracts are not available.'}</div>}{error&&<div className="form-error">{error}</div>}<button className="primary-button" type="submit" disabled={!canStart||liveLocked}>{monitoring?'Monitoring preview…':'Start read-only preview'} <Activity size={15}/></button>{monitoring&&<button className="table-action" type="button" style={{width:'100%',marginTop:8}} onClick={()=>setMonitoring(false)}>Stop preview</button>}</form>
