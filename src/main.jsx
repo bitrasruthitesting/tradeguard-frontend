@@ -371,7 +371,7 @@ function PaperTrading() {
         const strikeChoices = contracts.underlying === 'NIFTY'
           ? strikesNearAtm(contracts.contracts || [], old.expiry, contracts.spotReference?.price)
           : [];
-        const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike) && strikeChoices.includes(Number(item.strike)));
+        const stillExists = contracts.contracts?.find(item => item.expiry === old.expiry && Number(item.strike) === Number(old.strike) && (contracts.underlying === 'GOLDM' || strikeChoices.includes(Number(item.strike))));
         const expiry = stillExists ? old.expiry : (contracts.expiries?.[0] || '');
         const firstForExpiry = contracts.contracts?.find(item => item.expiry === expiry);
         return { ...old, expiry, strike: stillExists ? old.strike : '', lotSize: stillExists ? old.lotSize : (firstForExpiry?.lotSize ? String(firstForExpiry.lotSize) : '') };
