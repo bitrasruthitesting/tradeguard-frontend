@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Database, Eye, Gauge, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Coins, Database, Eye, Gauge, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, VolumeX, Waves } from 'lucide-react';
 import './styles.css';
 import './paper.css';
 import './paperArchive.css';
@@ -40,8 +40,24 @@ const goldmTimelinePrefix = 'trade-guardian-goldm-live-timeline:';
 const storageHeaders = () => ({'content-type':'application/json','X-App-Data-Key':sessionStorage.getItem('trade-guardian-app-data-key')||''});
 const storageInputUrl = (scope,market,date) => `${API}/api/storage/inputs?scope=${encodeURIComponent(scope)}&market=${encodeURIComponent(market)}&date=${encodeURIComponent(date)}`;
 const saveStoredInput = (scope,market,date,input) => fetch(`${API}/api/storage/inputs`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({scope,market,date,input})});
+const deleteStoredInput = (scope,market,date) => fetch(storageInputUrl(scope,market,date),{method:'DELETE',headers:storageHeaders()});
 const saveStoredTimeline = (market,date,events) => fetch(`${API}/api/storage/timeline/${encodeURIComponent(market)}`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({date,events})});
+const storageResponse = async response => { let body={}; try{body=await response.json();}catch{} if(!response.ok)throw new Error(body.error||`MongoDB storage request failed (HTTP ${response.status}).`); return body; };
 const restoreTargets = (saved, empty) => Array.isArray(saved) && (saved.length === 5 || saved.length === 6) ? [...saved, ...Array(Math.max(0, 6 - saved.length)).fill('')] : empty;
+const hasStrategyInputs = form => Boolean(form?.expiry||form?.strike||form?.high||form?.low||form?.targets?.some(Boolean));
+const collectLegacyStrategyInputs = () => {
+  const records=[];
+  for(let index=0;index<localStorage.length;index+=1){
+    const key=localStorage.key(index);if(!key)continue;
+    let scope='',market='',date='';
+    if(key.startsWith(paperInputPrefix)){scope='paper';const parts=key.slice(paperInputPrefix.length).split(':');date=parts[0]||'';market=(parts[1]||'').toUpperCase();}
+    else if(key.startsWith(liveNiftyInputPrefix)){scope='live';market='NIFTY';date=key.slice(liveNiftyInputPrefix.length);}
+    else if(key.startsWith(liveGoldmInputPrefix)){scope='live';market='GOLDM';date=key.slice(liveGoldmInputPrefix.length);}
+    if(!scope||!['NIFTY','GOLDM'].includes(market)||!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+    try{const input=JSON.parse(localStorage.getItem(key)||'null');if(input&&typeof input==='object'&&!Array.isArray(input))records.push({key,scope,market,date,input});}catch{}
+  }
+  return records;
+};
 const loadLiveTimeline = (prefix,date) => { try { const value=JSON.parse(localStorage.getItem(`${prefix}${date}`)||'[]'); return Array.isArray(value)?value:[]; } catch { return []; } };
 const mergeLiveTimeline = (existing,incoming) => {
   const keyOf=item=>`${item.state||item.type}:${item.at||item.timestamp||''}:${item.message||''}`;
@@ -54,8 +70,7 @@ const loadPaperForm = (date, underlying) => {
   const empty = emptyPaperForm(underlying, date);
   try {
     const stored = localStorage.getItem(`${paperInputPrefix}${date}:${underlying}`);
-    const legacy = !stored ? localStorage.getItem(`${paperInputPrefix}${todayIST()}:${underlying}`) : null;
-    const candidate = JSON.parse(stored || legacy || 'null');
+    const candidate = JSON.parse(stored || 'null');
     const saved = candidate?.date === date ? candidate : null;
     if (!saved || typeof saved !== 'object') return empty;
     return { ...empty, ...saved, underlying, targets: restoreTargets(saved.targets, empty.targets) };
@@ -70,12 +85,6 @@ const loadLiveNiftyForm = date => {
     return { ...empty, ...saved, targets: restoreTargets(saved.targets, empty.targets) };
   } catch { return empty; }
 };
-const purgeOldLiveNiftyForms = today => {
-  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-    const key = localStorage.key(index);
-    if (key?.startsWith(liveNiftyInputPrefix) && key !== `${liveNiftyInputPrefix}${today}`) localStorage.removeItem(key);
-  }
-};
 const emptyLiveGoldmForm = () => ({ expiry: '', strike: '', lots: '1', lotSize: '', high: '', low: '', targets: ['', '', '', '', '', ''] });
 const loadLiveGoldmForm = date => {
   const empty = emptyLiveGoldmForm();
@@ -84,12 +93,6 @@ const loadLiveGoldmForm = date => {
     if (!saved || typeof saved !== 'object') return empty;
     return { ...empty, ...saved, targets: restoreTargets(saved.targets, empty.targets) };
   } catch { return empty; }
-};
-const purgeOldLiveGoldmForms = today => {
-  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-    const key = localStorage.key(index);
-    if (key?.startsWith(liveGoldmInputPrefix) && key !== `${liveGoldmInputPrefix}${today}`) localStorage.removeItem(key);
-  }
 };
 const goldmSessionOpenNow = () => {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
@@ -135,6 +138,8 @@ function App() {
   const [samplePositions, setSamplePositions] = useState(demoPositions);
   const [sampleAlerts, setSampleAlerts] = useState(demoAlerts);
   const [toast, setToast] = useState('');
+  const [appDataKey,setAppDataKey]=useState(()=>sessionStorage.getItem('trade-guardian-app-data-key')||'');
+  const [legacyInputsReady,setLegacyInputsReady]=useState(()=>!sessionStorage.getItem('trade-guardian-app-data-key')||collectLegacyStrategyInputs().length===0);
   const [alertToast, setAlertToast] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [demo, setDemo] = useState(false);
@@ -192,6 +197,16 @@ function App() {
     alertToastTimerRef.current = setTimeout(() => setAlertToast(null), 12000);
   }, [alerts, data, sample]);
   useEffect(() => () => clearTimeout(alertToastTimerRef.current), []);
+  useEffect(()=>{
+    if(!appDataKey){setLegacyInputsReady(true);return;}
+    const records=collectLegacyStrategyInputs();
+    if(!records.length){setLegacyInputsReady(true);return;}
+    let active=true;setLegacyInputsReady(false);
+    (async()=>{for(let offset=0;offset<records.length;offset+=100){const batch=records.slice(offset,offset+100).map(({scope,market,date,input})=>({scope,market,date,input}));await storageResponse(await fetch(`${API}/api/storage/inputs/import`,{method:'POST',headers:storageHeaders(),body:JSON.stringify({records:batch})}));}})()
+      .then(()=>{if(!active)return;records.forEach(record=>localStorage.removeItem(record.key));setLegacyInputsReady(true);setToast(`Moved ${records.length} saved strategy input set(s) to MongoDB.`);setTimeout(()=>setToast(''),3500);})
+      .catch(error=>{if(!active)return;setLegacyInputsReady(true);setToast(`Saved inputs were not migrated; browser copies were kept. ${error.message}`);setTimeout(()=>setToast(''),6000);});
+    return()=>{active=false;};
+  },[appDataKey]);
   const openPnl = sample ? positions.reduce((a,p)=>a+p.pnl,0) : data.dailyOpenPnl || 0;
   const connected = !sample && data.status?.connected && !data.status?.stale;
   const critical = alerts.filter(a => a.priority === 'P0').length;
@@ -218,16 +233,17 @@ function App() {
   };
 
   const toggleSidebar = () => setSidebarCollapsed(value => { const next = !value; try { localStorage.setItem('trade-guardian-sidebar-collapsed', String(next)); } catch {} return next; });
+  if(!legacyInputsReady)return <div className="app-shell"><main className="main"><section className="panel"><div className="eyebrow">MONGODB STORAGE</div><h2>Migrating saved strategy inputs</h2><p>Copying your existing dated input sets into MongoDB before opening the monitors.</p></section></main></div>;
   return <div className={`app-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Waves size={19}/></div><div><b>SAHI</b><span>TRADE GUARDIAN</span></div></div>
       <div className="side-label">WORKSPACE</div>
-      <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>setTab('alerts')} title="Attention"><Bell size={17}/><span>Attention</span><i>{alerts.length || '—'}</i></button>
-      <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>setTab('positions')} title="Positions"><Activity size={17}/><span>Positions</span><i>{positions.length}</i></button>
+      <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>setTab('alerts')} title="Attention"><Bell size={17}/><span>Attention</span>{alerts.length>0&&<i>{alerts.length}</i>}</button>
+      <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>setTab('positions')} title="Positions"><Gauge size={17}/><span>Positions</span>{positions.length>0&&<i>{positions.length}</i>}</button>
       <button className={`nav-item ${tab==='orders'?'selected':''}`} onClick={()=>setTab('orders')} title="Order activity"><Radio size={17}/><span>Order activity</span></button>
-      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>setTab('paper')} title="Paper backtest"><Activity size={17}/><span>Paper backtest</span></button>
+      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>setTab('paper')} title="Paper backtest"><Clock3 size={17}/><span>Paper backtest</span></button>
       <button className={`nav-item ${tab==='niftyLive'?'selected':''}`} onClick={()=>setTab('niftyLive')} title="NIFTY live monitor"><Activity size={17}/><span>NIFTY live monitor</span></button>
-      <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>setTab('goldmLive')} title="GOLDM manual monitor"><Activity size={17}/><span>GOLDM manual monitor</span></button>
+      <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>setTab('goldmLive')} title="GOLDM manual monitor"><Coins size={17}/><span>GOLDM manual monitor</span></button>
       <div className="side-label engines-label">INTELLIGENCE</div>
       <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>setTab('engines')} title="Monitoring engines"><Eye size={17}/><span>Monitoring engines</span></button>
       <div className="side-spacer"/>
@@ -236,7 +252,7 @@ function App() {
       <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'SAHI linked':sample?'Preview mode':'Connection needs attention'}</span><button onClick={()=>setTab('engines')} aria-label="Connection details"><ChevronDown size={15}/></button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
+      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
       <div className="content">
         <section className="hero-row"><div><div className="eyebrow"><span className="live-dot"/> GUARDIAN STATUS</div><h1>{critical ? 'Your attention is needed.' : 'Your risk is within view.'}</h1><p>{critical ? `${critical} immediate ${critical===1?'alert requires':'alerts require'} a decision.` : 'SAHI watches the detail. You see the decisions that matter.'}</p></div><div className={`hero-status ${connected?'safe':''}`}><div className="status-icon">{critical?<ShieldAlert size={20}/>:<ShieldCheck size={20}/>}</div><div><b>{critical?'Review critical alerts':connected?'Monitoring positions':sample?'Preview mode':'Connecting to SAHI'}</b><span>{sample?'Connect your read-only SAHI API to show your account':`${enginesOn} monitoring engines active`}</span></div></div></section>
         {sample&&<div className="preview-note"><Sparkles size={15}/><span><b>Preview mode</b> — sample positions and alerts show the intended experience. Add your rotated SAHI credentials in the backend <code>.env</code> to connect live data.</span></div>}
@@ -294,26 +310,30 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState(() => loadPaperForm(todayIST(), 'NIFTY'));
+  const [form, setForm] = useState(() => emptyPaperForm(todayIST(), 'NIFTY'));
   const [storageLoadedKey, setStorageLoadedKey] = useState('');
   const paperStorageKey = `${form.underlying}:${form.date}`;
   const dayRef = useRef(todayIST());
   useEffect(() => {
-    let active=true;
-    fetch(storageInputUrl('paper',form.underlying,form.date),{headers:storageHeaders()}).then(response=>response.ok?response.json():null).then(async body=>{
+    let active=true;setStorageLoadedKey('');
+    const load=async()=>{try{
+      const body=await storageResponse(await fetch(storageInputUrl('paper',form.underlying,form.date),{headers:storageHeaders()}));
       if(!active)return;
-      if(body?.input) setForm({...emptyPaperForm(form.underlying,form.date),...body.input,underlying:form.underlying,date:form.date,targets:restoreTargets(body.input.targets,emptyPaperForm(form.underlying,form.date).targets)});
+      if(body?.input)setForm({...emptyPaperForm(form.underlying,form.date),...body.input,underlying:form.underlying,date:form.date,targets:restoreTargets(body.input.targets,emptyPaperForm(form.underlying,form.date).targets)});
       else {
         const legacy=loadPaperForm(form.date,form.underlying);
-        const hasSaved=Boolean(legacy.expiry||legacy.strike||legacy.high||legacy.low||legacy.targets.some(Boolean));
-        if(hasSaved){const saved=await saveStoredInput('paper',form.underlying,form.date,legacy);if(saved?.ok)try{localStorage.removeItem(`${paperInputPrefix}${form.date}:${form.underlying}`);}catch{}}
-        setForm(legacy);
+        if(hasStrategyInputs(legacy)){
+          await storageResponse(await saveStoredInput('paper',form.underlying,form.date,legacy));
+          try{localStorage.removeItem(`${paperInputPrefix}${form.date}:${form.underlying}`);}catch{}
+          setForm(legacy);
+        } else setForm(emptyPaperForm(form.underlying,form.date));
       }
-      setStorageLoadedKey(`${form.underlying}:${form.date}`);
-    }).catch(()=>active&&setStorageLoadedKey(`${form.underlying}:${form.date}`));
+      setError('');setStorageLoadedKey(`${form.underlying}:${form.date}`);
+    }catch(error){if(active)setError(`Strategy inputs could not be loaded from MongoDB: ${error.message}`);}};
+    load();
     return()=>{active=false;};
   },[form.underlying,form.date]);
-  useEffect(()=>{if(storageLoadedKey!==paperStorageKey)return;const timer=setTimeout(()=>saveStoredInput('paper',form.underlying,form.date,form).then(response=>{if(!response.ok)throw new Error('Database save unavailable');}).catch(()=>{try{localStorage.setItem(`${paperInputPrefix}${form.date}:${form.underlying}`,JSON.stringify(form));}catch{}}),500);return()=>clearTimeout(timer);},[form,storageLoadedKey,paperStorageKey]);
+  useEffect(()=>{if(storageLoadedKey!==paperStorageKey||!hasStrategyInputs(form))return;const timer=setTimeout(()=>storageResponse(saveStoredInput('paper',form.underlying,form.date,form)).then(()=>setError('')).catch(error=>setError(`Strategy inputs were not saved to MongoDB: ${error.message}`)),500);return()=>clearTimeout(timer);},[form,storageLoadedKey,paperStorageKey]);
   useEffect(() => {
     let timer;
     const scheduleMidnightReset = () => {
@@ -323,7 +343,7 @@ function PaperTrading() {
         const nextDay = todayIST();
         if (nextDay !== dayRef.current) {
           dayRef.current = nextDay;
-          setForm(current => loadPaperForm(nextDay, current.underlying));
+          setForm(current => emptyPaperForm(nextDay, current.underlying));
           setRun(null);
           setError('');
         }
@@ -382,14 +402,16 @@ function PaperTrading() {
   const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const changeUnderlying = value => setForm(loadPaperForm(form.date, value));
-  const changeDate = value => { setForm(loadPaperForm(value, form.underlying)); setRun(null); setError(''); };
-  const resetCurrentInputs = () => {
+  const changeUnderlying = value => setForm(emptyPaperForm(form.date, value));
+  const changeDate = value => { setForm(emptyPaperForm(value, form.underlying)); setRun(null); setError(''); };
+  const resetCurrentInputs = async () => {
     if (!window.confirm(`Reset saved ${form.underlying} inputs for ${form.date}? Other dates and markets will be kept.`)) return;
-    try { localStorage.removeItem(`${paperInputPrefix}${form.date}:${form.underlying}`); } catch {}
-    setForm(emptyPaperForm(form.underlying, form.date));
-    setRun(null);
-    setError('');
+    try {
+      await storageResponse(await deleteStoredInput('paper',form.underlying,form.date));
+      try { localStorage.removeItem(`${paperInputPrefix}${form.date}:${form.underlying}`); } catch {}
+      setForm(emptyPaperForm(form.underlying, form.date));setStorageLoadedKey(`${form.underlying}:${form.date}`);
+      setRun(null);setError('');
+    } catch(error) { setError(`Could not reset the MongoDB inputs: ${error.message}`); }
   };
   const changeExpiry = value => {
     const next = catalog.contracts.find(item => item.expiry === value);
@@ -445,7 +467,7 @@ function PaperTrading() {
         </div>
         {!catalogLoading&&catalog.archived&&<div className="catalog-status">Contract dropdown is loaded from the SAHI scrip master for {catalog.catalogDate}.</div>}
         {!catalogLoading&&!catalog.archived&&<div className="catalog-missing"><b>No archived contract list for {form.date}.</b><span>{catalog.message || 'Import the SAHI scrip-master CSV saved for that trading date to show its expired contracts.'}</span><label className="archive-key-label">Archive import key<input type="password" value={archiveKey} onChange={e=>setArchiveKey(e.target.value)} autoComplete="off" placeholder="Set by the backend administrator"/></label><label className="archive-file-label">{archiveBusy?'Importing scrip master…':'Import that date’s SAHI instruments CSV'}<input type="file" accept=".csv,text/csv" onChange={uploadArchive} disabled={archiveBusy}/></label></div>}
-        <div className="paper-rules"><b>Rules applied</b><span>{form.underlying === 'NIFTY' && <>Early NIFTY trigger: when either option’s 5-minute candle low reaches Low − ₹10, paper-buy the opposite option. On live NIFTY this threshold uses the live quote, not a candle-close prediction. If the opposite entry leg has already crossed High, use the signal close + ₹5 in replay (live quote + ₹5); otherwise trigger at High. If both legs cross the threshold in the same replay candle, direction is ambiguous and the run skips it. Historical OHLC cannot establish exact intrabar order. </>}A CE or PE candle’s entire range, including its wick, must be below Low (candle high &lt; Low) for the standard signal. Then paper-buy the opposite option: if its signal-time close is above High, enter at that price + {form.underlying === 'NIFTY' ? '5' : '20'}; otherwise wait for the exact High (a later gap above High uses open + {form.underlying === 'NIFTY' ? '5' : '20'}). Before every entry, estimate loss from the proposed entry to the unchanged strategy stop/reference, using the market lot size, price multiplier, and a ₹0.50 stop-limit gap. If it exceeds MAX_TRADE_RISK_NIFTY_INR or MAX_TRADE_RISK_GOLDM_INR, skip the entry; never tighten the stop to force a trade. Once accepted, keep the initial stop at the strategy level; only the normal target/trailing rules can move it afterward. Gaps, slippage, or an unfilled stop-limit can exceed the estimate. The original Low still controls signal and opposite-leg invalidation. A T1–T5 target touch books one lot when multiple lots remain. If a touched target’s completed candle closes back below that target, exit the remaining position at the candle close; a wick alone never moves the stop. After an accepted target close, move remaining protection to breakeven for later candles. After a completed close above T2, trail below a confirmed swing low with a volatility buffer; exit this trail only if a later completed 5-minute candle closes below it. T Final closes the remainder when touched. After a profitable target-rejection exit, allow one fresh-close reclaim entry at that rejected target, using the rejection candle’s buffered low as stop; require room and at least 1:1 reward to risk, with only one re-entry attempt per target level. After a completed close above T1–T4, a continuation can enter at the current quote plus the market offset (₹5 NIFTY / ₹20 GOLDM), if the projected entry reaches a target, that level is consumed and the next target becomes the objective. Continuation risk is checked against the selected strategy stop/reference before entry; if it exceeds the market cap, skip the entry without changing the stop. The old 1:1 filter is not used for continuations; the shared daily-risk guard, reversal check, and room to the next target still apply. GOLDM replays the MCX session from 09:00–23:59 IST; P&amp;L uses the SAHI contract price multiplier.</span></div>
+        <div className="paper-rules"><b>Rules applied</b><span>{form.underlying === 'NIFTY' && <>Early NIFTY trigger: when either option’s 5-minute candle low reaches Low − ₹10, paper-buy the opposite option. On live NIFTY this threshold uses the live quote, not a candle-close prediction. If the opposite entry leg has already crossed High, use the signal close + ₹5 in replay (live quote + ₹5); otherwise trigger at High. If both legs cross the threshold in the same replay candle, direction is ambiguous and the run skips it. Historical OHLC cannot establish exact intrabar order. </>}A CE or PE candle’s entire range, including its wick, must be below Low (candle high &lt; Low) for the standard signal. Then buy the opposite option: if its signal-time close is above High, enter at that price + {form.underlying === 'NIFTY' ? '5' : '20'}; otherwise wait for High (a later gap above High uses open + {form.underlying === 'NIFTY' ? '5' : '20'}). Before every entry, estimate loss to the unchanged strategy stop/reference using lot size, price multiplier, and the ₹0.50 stop-limit gap. If risk exceeds the market-specific MAX_TRADE_RISK threshold, skip the entry; never tighten the stop to force a trade. After any exit, repeat the same-signal entry while the original signal leg remains fully below Low and the entry leg reaches High again. Recheck target room and all risk rules each time; there is no fixed re-entry count. If the signal leg recovers to Low, invalidate that breakout and wait for a reset before looking for a new one. Normal stop, target, trailing, reversal, and daily-risk rules still apply. GOLDM live monitoring is manual and does not place broker orders. GOLDM replay uses the MCX session from 09:00–23:59 IST; P&amp;L uses the SAHI contract price multiplier.</span></div>
         <div className="paper-disclaimer"><ShieldCheck size={15}/> Simulation only. This screen calls SAHI candle history; it does not call any SAHI order endpoint.</div>
         {error&&<div className="form-error paper-error">{error}</div>}
         <button className="table-action paper-reset-button" type="button" onClick={resetCurrentInputs}>Reset this market and date’s inputs</button>
@@ -457,7 +479,7 @@ function PaperTrading() {
       {run ? <>
         <div className="paper-summary"><div><span>CONTRACT</span><b>{run.underlying || 'NIFTY'} {run.expiry} {Number(run.strike).toLocaleString('en-IN')} · {run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>PRICE MULTIPLIER</span><b>{run.priceMultiplier ?? 1}×</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div>{riskEstimate&&<div><span>EST. LOSS TO INITIAL STOP</span><b className="negative">{money(riskEstimate.risk)}</b></div>}<div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
         <div className="paper-events">{run.events.map((item,index)=><div className="paper-event" key={`${item.timestamp||'x'}-${index}`}><time>{item.timestamp?<><span>{time(item.timestamp)} candle</span><small>close {time(item.timestamp+5*60_000)}</small></>:'—'}</time><b>{statusLabel(item.type)}</b><span>{item.message}{item.pnl!=null?` · ${money(item.pnl)}`:''}</span></div>)}</div>
-        <small className="paper-footnote">Each event shows the candle start and its 5-minute close time. The initial stop is checked intrabar; breakeven protection and structural trails apply from following candles. OHLC bars cannot reveal exact intrabar price order, so ambiguous initial stop/target candles use stop-first handling. Re-entry is limited to one profitable trail exit and a fresh reclaim with at least 1:1 reward to risk. Gross simulated P&amp;L excludes brokerage, taxes and slippage.</small>
+        <small className="paper-footnote">Each event shows the candle start and its 5-minute close time. The initial stop is checked intrabar; breakeven protection and structural trails apply from following candles. OHLC bars cannot reveal exact intrabar price order, so ambiguous initial stop/target candles use stop-first handling. Same-signal re-entry can repeat while the breakout remains valid and another target is ahead; every entry repeats the risk checks. Gross simulated P&amp;L excludes brokerage, taxes and slippage.</small>
       </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Choose NIFTY or GOLDM (Gold Mini), then select a date, expiry and strike and enter High, Low and targets.</span></div>}
       <div className="paper-history"><div className="eyebrow">RECENT PAPER RUNS</div>{runs.length?runs.slice(0,6).map(item=><button key={item.id} onClick={()=>setRun(item)}><span>{item.date} · {item.underlying || 'NIFTY'} {item.strike} · {statusLabel(item.status)}</span><b className={item.grossPnl>=0?'positive':'negative'}>{money(item.grossPnl)}</b></button>):<span className="paper-empty-history">Saved backtests will appear here.</span>}</div>
     </section>
@@ -471,18 +493,18 @@ function LiveActivityTimeline({title,history=[]}) {
 function NiftyLiveMonitor({onReadPause,readPause}) {
   const [catalog,setCatalog]=useState({contracts:[],expiries:[],archived:false,message:'',spotReference:null,spotMessage:''});
   const [liveDay,setLiveDay]=useState(()=>todayIST()); const liveDayRef=useRef(liveDay);
-  const [form,setForm]=useState(()=>loadLiveNiftyForm(todayIST()));
+  const [form,setForm]=useState(()=>emptyLiveNiftyForm());
   const [monitoring,setMonitoring]=useState(false); const [monitorSince,setMonitorSince]=useState(null); const [snapshot,setSnapshot]=useState(null); const [error,setError]=useState(''); const [checkedAt,setCheckedAt]=useState(null);
   const [livePlan,setLivePlan]=useState({enabled:false,armed:false,state:'DISARMED',message:'Loading live execution status…'}); const [armKey,setArmKey]=useState(''); const [confirmLive,setConfirmLive]=useState(false); const [liveBusy,setLiveBusy]=useState(false);
-  const [niftyTimeline,setNiftyTimeline]=useState(()=>loadLiveTimeline(niftyTimelinePrefix,todayIST()));
+  const [niftyTimeline,setNiftyTimeline]=useState([]);
   const [inputLoaded,setInputLoaded]=useState(false); const [timelineLoaded,setTimelineLoaded]=useState(false);
   const apiReadsStopped=readPause.manualPaused||readPause.cooldownActive;
-  useEffect(()=>{let active=true;setInputLoaded(false);fetch(storageInputUrl('live','NIFTY',liveDay),{headers:storageHeaders()}).then(response=>response.ok?response.json():null).then(async body=>{if(!active)return;if(body?.input)setForm({...emptyLiveNiftyForm(),...body.input,targets:restoreTargets(body.input.targets,emptyLiveNiftyForm().targets)});else{const legacy=loadLiveNiftyForm(liveDay);if(legacy.expiry||legacy.strike||legacy.high||legacy.low||legacy.targets.some(Boolean)){const saved=await saveStoredInput('live','NIFTY',liveDay,legacy);if(saved?.ok)try{localStorage.removeItem(`${liveNiftyInputPrefix}${liveDay}`);}catch{}}setForm(legacy);}setInputLoaded(true);}).catch(()=>active&&setInputLoaded(true));return()=>{active=false;};},[liveDay]);
-  useEffect(()=>{if(!inputLoaded)return;const timer=setTimeout(()=>saveStoredInput('live','NIFTY',liveDay,form).then(response=>{if(!response.ok)throw new Error('Database save unavailable');}).catch(()=>{try{localStorage.setItem(`${liveNiftyInputPrefix}${liveDay}`,JSON.stringify(form));}catch{}}),500);return()=>clearTimeout(timer);},[form,liveDay,inputLoaded]);
-  useEffect(()=>{let active=true;setTimelineLoaded(false);fetch(`${API}/api/storage/timeline/NIFTY?date=${encodeURIComponent(liveDay)}`,{headers:storageHeaders()}).then(response=>response.ok?response.json():null).then(async body=>{if(!active)return;if(Array.isArray(body?.events)&&body.events.length)setNiftyTimeline(body.events);else{const legacy=loadLiveTimeline(niftyTimelinePrefix,liveDay);if(legacy.length){const saved=await saveStoredTimeline('NIFTY',liveDay,legacy);if(saved?.ok)try{localStorage.removeItem(`${niftyTimelinePrefix}${liveDay}`);}catch{}}setNiftyTimeline(legacy);}setTimelineLoaded(true);}).catch(()=>active&&setTimelineLoaded(true));return()=>{active=false;};},[liveDay]);
-  useEffect(()=>{if(timelineLoaded)saveStoredTimeline('NIFTY',liveDay,niftyTimeline.slice(-500)).then(response=>{if(!response.ok)throw new Error('Database save unavailable');}).catch(()=>{try{localStorage.setItem(`${niftyTimelinePrefix}${liveDay}`,JSON.stringify(niftyTimeline.slice(-500)));}catch{}});},[niftyTimeline,liveDay,timelineLoaded]);
+  useEffect(()=>{let active=true;setInputLoaded(false);fetch(storageInputUrl('live','NIFTY',liveDay),{headers:storageHeaders()}).then(storageResponse).then(async body=>{if(!active)return;if(body?.input)setForm({...emptyLiveNiftyForm(),...body.input,targets:restoreTargets(body.input.targets,emptyLiveNiftyForm().targets)});else{const legacy=loadLiveNiftyForm(liveDay);if(hasStrategyInputs(legacy)){await storageResponse(await saveStoredInput('live','NIFTY',liveDay,legacy));try{localStorage.removeItem(`${liveNiftyInputPrefix}${liveDay}`);}catch{}setForm(legacy);}else setForm(emptyLiveNiftyForm());}setInputLoaded(true);setError('');}).catch(error=>{if(active)setError(`NIFTY inputs could not be loaded from MongoDB: ${error.message}`);});return()=>{active=false;};},[liveDay]);
+  useEffect(()=>{if(!inputLoaded||!hasStrategyInputs(form))return;const timer=setTimeout(()=>storageResponse(saveStoredInput('live','NIFTY',liveDay,form)).then(()=>setError('')).catch(error=>setError(`NIFTY inputs were not saved to MongoDB: ${error.message}`)),500);return()=>clearTimeout(timer);},[form,liveDay,inputLoaded]);
+  useEffect(()=>{let active=true;setTimelineLoaded(false);fetch(`${API}/api/storage/timeline/NIFTY?date=${encodeURIComponent(liveDay)}`,{headers:storageHeaders()}).then(storageResponse).then(async body=>{if(!active)return;let events=Array.isArray(body?.events)?body.events:[];if(!events.length){const legacy=loadLiveTimeline(niftyTimelinePrefix,liveDay);if(legacy.length){await storageResponse(await saveStoredTimeline('NIFTY',liveDay,legacy));try{localStorage.removeItem(`${niftyTimelinePrefix}${liveDay}`);}catch{}events=legacy;}}setNiftyTimeline(events);setTimelineLoaded(true);}).catch(error=>{if(active)setError(`NIFTY timeline could not be loaded from MongoDB: ${error.message}`);});return()=>{active=false;};},[liveDay]);
+  useEffect(()=>{if(timelineLoaded)storageResponse(saveStoredTimeline('NIFTY',liveDay,niftyTimeline.slice(-500))).then(()=>setError('')).catch(error=>setError(`NIFTY timeline was not saved to MongoDB: ${error.message}`));},[niftyTimeline,liveDay,timelineLoaded]);
   useEffect(()=>{if(livePlan.history?.length)setNiftyTimeline(previous=>mergeLiveTimeline(previous,livePlan.history));},[livePlan.history]);
-  useEffect(()=>{purgeOldLiveNiftyForms(liveDay);let timer;const scheduleMidnight=()=>{const midnight=new Date(`${todayIST()}T00:00:00+05:30`).getTime();timer=setTimeout(()=>{const nextDay=todayIST();if(nextDay!==liveDayRef.current){liveDayRef.current=nextDay;purgeOldLiveNiftyForms(nextDay);setLiveDay(nextDay);setForm(emptyLiveNiftyForm());setMonitoring(false);setSnapshot(null);setNiftyTimeline([]);setError('');setConfirmLive(false);}scheduleMidnight();},Math.max(1000,midnight+24*60*60*1000-Date.now()+100));};scheduleMidnight();return()=>clearTimeout(timer);},[]);
+  useEffect(()=>{let timer;const scheduleMidnight=()=>{const midnight=new Date(`${todayIST()}T00:00:00+05:30`).getTime();timer=setTimeout(()=>{const nextDay=todayIST();if(nextDay!==liveDayRef.current){liveDayRef.current=nextDay;setLiveDay(nextDay);setForm(emptyLiveNiftyForm());setMonitoring(false);setSnapshot(null);setNiftyTimeline([]);setError('');setConfirmLive(false);}scheduleMidnight();},Math.max(1000,midnight+24*60*60*1000-Date.now()+100));};scheduleMidnight();return()=>clearTimeout(timer);},[]);
   useEffect(()=>{if(apiReadsStopped)return;let mounted=true;fetch(`${API}/api/paper/contracts?date=${encodeURIComponent(todayIST())}`).then(r=>r.json()).then(result=>{if(!mounted)return;setCatalog(result);setForm(old=>{const expiry=result.expiries?.includes(old.expiry)?old.expiry:(result.expiries?.[0]||'');const choices=strikesNearAtm(result.contracts||[],expiry,result.spotReference?.price);const strike=choices.includes(Number(old.strike))?Number(old.strike):nearestStrike(result.contracts||[],expiry,result.spotReference?.price);const selected=result.contracts?.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));return {...old,expiry,strike:strike==null?'':String(strike),lotSize:selected?.lotSize?String(selected.lotSize):old.lotSize};});}).catch(()=>mounted&&setError('Could not load today’s SAHI NIFTY contracts.'));return()=>{mounted=false;};},[apiReadsStopped]);
   useEffect(()=>{if(apiReadsStopped)return;let mounted=true;const refresh=()=>fetch(`${API}/api/nifty/live-plan`).then(r=>{if(!r.ok)throw new Error(`NIFTY live status unavailable (HTTP ${r.status}). Check backend routing and live-order settings.`);return r.json();}).then(value=>mounted&&setLivePlan(value)).catch(error=>mounted&&setLivePlan({enabled:false,armed:false,state:'LOCKED',message:error.message||'NIFTY live status is unavailable.'}));refresh();const timer=setInterval(refresh,10000);return()=>{mounted=false;clearInterval(timer);};},[apiReadsStopped]);
   const contracts=catalog.contracts.filter(item=>item.expiry===form.expiry); const atmStrike=nearestStrike(contracts,form.expiry,catalog.spotReference?.price); const strikeOptions=strikesNearAtm(catalog.contracts,form.expiry,catalog.spotReference?.price); const chosen=contracts.find(item=>Number(item.strike)===Number(form.strike));
@@ -516,20 +538,20 @@ function NiftyLiveMonitor({onReadPause,readPause}) {
 function GoldmLiveMonitor({onReadPause,readPause}) {
   const [catalog,setCatalog]=useState({contracts:[],expiries:[],archived:false,message:'',spotReference:null,spotMessage:''});
   const [liveDay,setLiveDay]=useState(()=>todayIST()); const liveDayRef=useRef(liveDay);
-  const [form,setForm]=useState(()=>loadLiveGoldmForm(todayIST()));
+  const [form,setForm]=useState(()=>emptyLiveGoldmForm());
   const [monitoring,setMonitoring]=useState(false); const [monitorSince,setMonitorSince]=useState(null); const [snapshot,setSnapshot]=useState(null); const [error,setError]=useState(''); const [checkedAt,setCheckedAt]=useState(null);
   const [livePlan,setLivePlan]=useState({enabled:false,armed:false,state:'DISARMED',message:'Checking for old GoldM automation…'}); const [armKey,setArmKey]=useState(''); const [liveBusy,setLiveBusy]=useState(false);
   const [soundMuted,setSoundMuted]=useState(()=>localStorage.getItem(goldmSoundPreference)==='true');
-  const [manualTimeline,setManualTimeline]=useState(()=>{try{return JSON.parse(localStorage.getItem(`${goldmTimelinePrefix}${todayIST()}`)||'[]');}catch{return [];}});
+  const [manualTimeline,setManualTimeline]=useState([]);
   const [inputLoaded,setInputLoaded]=useState(false); const [timelineLoaded,setTimelineLoaded]=useState(false);
   const [notificationPermission,setNotificationPermission]=useState(()=>typeof Notification==='undefined'?'unsupported':Notification.permission);
   const seenAlertIds=useRef(new Set()); const lastAlertState=useRef('');
   const apiReadsStopped=readPause.manualPaused||readPause.cooldownActive;
-  useEffect(()=>{let active=true;setInputLoaded(false);fetch(storageInputUrl('live','GOLDM',liveDay),{headers:storageHeaders()}).then(response=>response.ok?response.json():null).then(async body=>{if(!active)return;if(body?.input)setForm({...emptyLiveGoldmForm(),...body.input,targets:restoreTargets(body.input.targets,emptyLiveGoldmForm().targets)});else{const legacy=loadLiveGoldmForm(liveDay);if(legacy.expiry||legacy.strike||legacy.high||legacy.low||legacy.targets.some(Boolean)){const saved=await saveStoredInput('live','GOLDM',liveDay,legacy);if(saved?.ok)try{localStorage.removeItem(`${liveGoldmInputPrefix}${liveDay}`);}catch{}}setForm(legacy);}setInputLoaded(true);}).catch(()=>active&&setInputLoaded(true));return()=>{active=false;};},[liveDay]);
-  useEffect(()=>{if(!inputLoaded)return;const timer=setTimeout(()=>saveStoredInput('live','GOLDM',liveDay,form).then(response=>{if(!response.ok)throw new Error('Database save unavailable');}).catch(()=>{try{localStorage.setItem(`${liveGoldmInputPrefix}${liveDay}`,JSON.stringify(form));}catch{}}),500);return()=>clearTimeout(timer);},[form,liveDay,inputLoaded]);
-  useEffect(()=>{purgeOldLiveGoldmForms(liveDay);let timer;const scheduleMidnight=()=>{const midnight=new Date(`${todayIST()}T00:00:00+05:30`).getTime();timer=setTimeout(()=>{const nextDay=todayIST();if(nextDay!==liveDayRef.current){liveDayRef.current=nextDay;purgeOldLiveGoldmForms(nextDay);setLiveDay(nextDay);setForm(emptyLiveGoldmForm());setMonitoring(false);setSnapshot(null);setManualTimeline([]);setError('');}scheduleMidnight();},Math.max(1000,midnight+24*60*60*1000-Date.now()+100));};scheduleMidnight();return()=>clearTimeout(timer);},[]);
-  useEffect(()=>{let active=true;setTimelineLoaded(false);fetch(`${API}/api/storage/timeline/GOLDM?date=${encodeURIComponent(liveDay)}`,{headers:storageHeaders()}).then(response=>response.ok?response.json():null).then(async body=>{if(!active)return;if(Array.isArray(body?.events)&&body.events.length)setManualTimeline(body.events);else{let legacy=[];try{legacy=JSON.parse(localStorage.getItem(`${goldmTimelinePrefix}${liveDay}`)||'[]');if(!Array.isArray(legacy))legacy=[];}catch{}if(legacy.length){const saved=await saveStoredTimeline('GOLDM',liveDay,legacy);if(saved?.ok)try{localStorage.removeItem(`${goldmTimelinePrefix}${liveDay}`);}catch{}}setManualTimeline(legacy);}setTimelineLoaded(true);}).catch(()=>active&&setTimelineLoaded(true));return()=>{active=false;};},[liveDay]);
-  useEffect(()=>{if(timelineLoaded)saveStoredTimeline('GOLDM',liveDay,manualTimeline.slice(-500)).then(response=>{if(!response.ok)throw new Error('Database save unavailable');}).catch(()=>{try{localStorage.setItem(`${goldmTimelinePrefix}${liveDay}`,JSON.stringify(manualTimeline.slice(-500)));}catch{}});},[manualTimeline,liveDay,timelineLoaded]);
+  useEffect(()=>{let active=true;setInputLoaded(false);fetch(storageInputUrl('live','GOLDM',liveDay),{headers:storageHeaders()}).then(storageResponse).then(async body=>{if(!active)return;if(body?.input)setForm({...emptyLiveGoldmForm(),...body.input,targets:restoreTargets(body.input.targets,emptyLiveGoldmForm().targets)});else{const legacy=loadLiveGoldmForm(liveDay);if(hasStrategyInputs(legacy)){await storageResponse(await saveStoredInput('live','GOLDM',liveDay,legacy));try{localStorage.removeItem(`${liveGoldmInputPrefix}${liveDay}`);}catch{}setForm(legacy);}else setForm(emptyLiveGoldmForm());}setInputLoaded(true);setError('');}).catch(error=>{if(active)setError(`GOLDM inputs could not be loaded from MongoDB: ${error.message}`);});return()=>{active=false;};},[liveDay]);
+  useEffect(()=>{if(!inputLoaded||!hasStrategyInputs(form))return;const timer=setTimeout(()=>storageResponse(saveStoredInput('live','GOLDM',liveDay,form)).then(()=>setError('')).catch(error=>setError(`GOLDM inputs were not saved to MongoDB: ${error.message}`)),500);return()=>clearTimeout(timer);},[form,liveDay,inputLoaded]);
+  useEffect(()=>{let timer;const scheduleMidnight=()=>{const midnight=new Date(`${todayIST()}T00:00:00+05:30`).getTime();timer=setTimeout(()=>{const nextDay=todayIST();if(nextDay!==liveDayRef.current){liveDayRef.current=nextDay;setLiveDay(nextDay);setForm(emptyLiveGoldmForm());setMonitoring(false);setSnapshot(null);setManualTimeline([]);setError('');}scheduleMidnight();},Math.max(1000,midnight+24*60*60*1000-Date.now()+100));};scheduleMidnight();return()=>clearTimeout(timer);},[]);
+  useEffect(()=>{let active=true;setTimelineLoaded(false);fetch(`${API}/api/storage/timeline/GOLDM?date=${encodeURIComponent(liveDay)}`,{headers:storageHeaders()}).then(storageResponse).then(async body=>{if(!active)return;let events=Array.isArray(body?.events)?body.events:[];if(!events.length){let legacy=[];try{legacy=JSON.parse(localStorage.getItem(`${goldmTimelinePrefix}${liveDay}`)||'[]');if(!Array.isArray(legacy))legacy=[];}catch{}if(legacy.length){await storageResponse(await saveStoredTimeline('GOLDM',liveDay,legacy));try{localStorage.removeItem(`${goldmTimelinePrefix}${liveDay}`);}catch{}events=legacy;}}setManualTimeline(events);setTimelineLoaded(true);}).catch(error=>{if(active)setError(`GOLDM timeline could not be loaded from MongoDB: ${error.message}`);});return()=>{active=false;};},[liveDay]);
+  useEffect(()=>{if(timelineLoaded)storageResponse(saveStoredTimeline('GOLDM',liveDay,manualTimeline.slice(-500))).then(()=>setError('')).catch(error=>setError(`GOLDM timeline was not saved to MongoDB: ${error.message}`));},[manualTimeline,liveDay,timelineLoaded]);
   useEffect(()=>{if(apiReadsStopped)return;let mounted=true;fetch(`${API}/api/paper/contracts?underlying=GOLDM&date=${encodeURIComponent(todayIST())}`).then(r=>r.json()).then(result=>{if(!mounted)return;setCatalog(result);setForm(old=>{const expiry=result.expiries?.includes(old.expiry)?old.expiry:(result.expiries?.[0]||'');const choices=strikesNearAtm(result.contracts||[],expiry,result.spotReference?.price);const strike=choices.includes(Number(old.strike))?Number(old.strike):nearestStrike(result.contracts||[],expiry,result.spotReference?.price);const selected=result.contracts?.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));return {...old,expiry,strike:strike==null?'':String(strike),lotSize:selected?.lotSize?String(selected.lotSize):old.lotSize};});}).catch(()=>mounted&&setError('Could not load today’s SAHI GOLDM contracts.'));return()=>{mounted=false;};},[apiReadsStopped]);
   useEffect(()=>{if(apiReadsStopped||!catalog.archived||!form.expiry)return undefined;let mounted=true;setCatalog(old=>({...old,spotReference:null,spotMessage:'Loading the selected GOLDM expiry futures reference…'}));fetch(`${API}/api/paper/contracts?underlying=GOLDM&date=${encodeURIComponent(todayIST())}&expiry=${encodeURIComponent(form.expiry)}`).then(r=>r.json()).then(result=>{if(!mounted)return;setCatalog(old=>({...old,spotReference:result.spotReference||null,spotMessage:result.spotMessage||result.error||''}));if(result.spotReference?.price!=null)setForm(old=>{if(old.expiry!==form.expiry)return old;const strikes=strikesNearAtm(catalog.contracts,form.expiry,result.spotReference.price);const strike=strikes.includes(Number(old.strike))?Number(old.strike):nearestStrike(catalog.contracts,form.expiry,result.spotReference.price);const selected=catalog.contracts.find(item=>item.expiry===form.expiry&&Number(item.strike)===Number(strike));return {...old,strike:strike==null?'':String(strike),lotSize:selected?.lotSize?String(selected.lotSize):old.lotSize};});}).catch(error=>mounted&&setCatalog(old=>({...old,spotReference:null,spotMessage:error.message||'Could not load GOLDM futures reference.'})));return()=>{mounted=false;};},[apiReadsStopped,form.expiry,catalog.archived]);
   useEffect(()=>{if(apiReadsStopped)return;let mounted=true;const refresh=()=>fetch(`${API}/api/goldm/live-plan`).then(r=>{if(!r.ok)throw new Error(`GoldM automation status unavailable (HTTP ${r.status}).`);return r.json();}).then(value=>mounted&&setLivePlan(value)).catch(error=>mounted&&setLivePlan({enabled:false,armed:false,state:'STATUS_UNAVAILABLE',message:error.message||'Could not check old GoldM automation status.'}));refresh();const timer=setInterval(refresh,10000);return()=>{mounted=false;clearInterval(timer);};},[apiReadsStopped]);
@@ -556,9 +578,9 @@ function GoldmLiveMonitor({onReadPause,readPause}) {
   const goldmTimeline=[...(livePlan.history||[]),...manualTimeline].sort((a,b)=>Number(b.at||b.timestamp||0)-Number(a.at||a.timestamp||0));
   useEffect(()=>{
     if(!monitoring||!snapshot)return;
-    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_REENTRY_WAIT','TARGET_REENTRY_SKIPPED','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','TRADE_RISK_ESTIMATE','RISK_BUDGET_TOO_SMALL','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
+    const importantTypes=new Set(['SIGNAL','FRESH_SIGNAL','BREAK_REENTRY_SIGNAL','BREAK_REENTRY_ENTRY','BREAK_REENTRY_WAIT','MOMENTUM_REENTRY_SIGNAL','MOMENTUM_REENTRY_WAIT','ENTRY','CONTINUATION_ENTRY','CONTINUATION_SIGNAL','TARGET_REENTRY_SIGNAL','TARGET_REENTRY_WAIT','TARGET_REENTRY_SKIPPED','TARGET_BOOK','TARGET_CONFIRMED','STOP_MOVE','STOP_EXIT','TRAIL_EXIT','OPPOSITE_LEG_REVERSAL_EXIT','TARGET_REJECTION_EXIT','TARGET_FINAL_EXIT','SESSION_EXIT','TRADE_RISK_ESTIMATE','RISK_BUDGET_TOO_SMALL','FRESH_SIGNAL_BLOCKED_TRADE_RISK','FRESH_SIGNAL_BLOCKED_DAILY_RISK']);
     const fresh=(snapshot.run?.events||[]).filter(event=>importantTypes.has(event.type)).filter(event=>{const id=`${event.type}:${event.timestamp||'na'}:${event.target||''}:${event.price||''}`;if(seenAlertIds.current.has(id))return false;seenAlertIds.current.add(id);return true;});
-    const state=snapshot.recommendation?.state||'';const alertStates=new Set(['WAITING_FOR_ENTRY','ENTRY_REVIEW','SIMULATED_POSITION_OPEN','EXIT_REVIEW','FRESH_ENTRY_REVIEW','FRESH_SIGNAL_WAITING','RISK_BLOCKED','RISK_DATA_UNAVAILABLE','RISK_RESERVATION_BLOCKED','DAILY_RISK_LOCK','RISK_BUDGET_TOO_SMALL']);
+    const state=snapshot.recommendation?.state||'';const alertStates=new Set(['WAITING_FOR_ENTRY','ENTRY_REVIEW','SIMULATED_POSITION_OPEN','EXIT_REVIEW','FRESH_ENTRY_REVIEW','MOMENTUM_REENTRY_REVIEW','WAITING_FOR_MOMENTUM_REENTRY','MANUAL_POSITION_OPEN','FRESH_SIGNAL_WAITING','RISK_BLOCKED','RISK_DATA_UNAVAILABLE','RISK_RESERVATION_BLOCKED','DAILY_RISK_LOCK','RISK_BUDGET_TOO_SMALL']);
     const stateChanged=Boolean(state&&state!==lastAlertState.current&&alertStates.has(state));if(state)lastAlertState.current=state;
     if(!fresh.length&&!stateChanged)return;
     if(!soundMuted)playGoldmAlertSound();
