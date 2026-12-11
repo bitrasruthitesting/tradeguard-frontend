@@ -131,10 +131,13 @@ function App() {
   const [samplePositions, setSamplePositions] = useState(demoPositions);
   const [sampleAlerts, setSampleAlerts] = useState(demoAlerts);
   const [toast, setToast] = useState('');
+  const [alertToast, setAlertToast] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [demo, setDemo] = useState(false);
   const [readPause, setReadPause] = useState({ manualPaused: false, cooldownActive: false, cooldownUntil: 0, retryAfterSeconds: 0, endpoints: [] });
   const loadRef = useRef(null);
+  const seenAlertIdsRef = useRef(null);
+  const alertToastTimerRef = useRef(null);
   useEffect(() => {
     let mounted = true;
     let timer;
@@ -170,11 +173,26 @@ function App() {
   const sample = demo || !data;
   const positions = sample ? samplePositions : (data.positions || []);
   const alerts = sample ? sampleAlerts.filter(a => !a.acknowledged) : (data.alerts || []).filter(a => !a.acknowledged);
+  useEffect(() => {
+    if (sample || !data) return;
+    const currentAlerts = alerts.filter(alert => !alert.acknowledged);
+    if (seenAlertIdsRef.current === null) {
+      seenAlertIdsRef.current = new Set(currentAlerts.map(alert => alert.id));
+      return;
+    }
+    const freshAlerts = currentAlerts.filter(alert => !seenAlertIdsRef.current.has(alert.id));
+    currentAlerts.forEach(alert => seenAlertIdsRef.current.add(alert.id));
+    if (!freshAlerts.length) return;
+    clearTimeout(alertToastTimerRef.current);
+    setAlertToast({ alert: freshAlerts[0], additionalCount: freshAlerts.length - 1 });
+    alertToastTimerRef.current = setTimeout(() => setAlertToast(null), 12000);
+  }, [alerts, data, sample]);
+  useEffect(() => () => clearTimeout(alertToastTimerRef.current), []);
   const openPnl = sample ? positions.reduce((a,p)=>a+p.pnl,0) : data.dailyOpenPnl || 0;
   const connected = !sample && data.status?.connected && !data.status?.stale;
   const critical = alerts.filter(a => a.priority === 'P0').length;
   const activePosition = positions.find(p => p.ltp != null) || positions[0];
-  const onAlert = async id => { if (sample) setSampleAlerts(list => list.map(a => a.id === id ? { ...a, acknowledged: true } : a)); else { await fetch(`${API}/api/alerts/${id}/acknowledge`, { method: 'POST' }); setData(d => d && ({ ...d, alerts: d.alerts.map(a => a.id === id ? { ...a, acknowledged: true } : a) })); } };
+  const onAlert = async id => { if (sample) setSampleAlerts(list => list.map(a => a.id === id ? { ...a, acknowledged: true } : a)); else { await fetch(`${API}/api/alerts/${id}/acknowledge`, { method: 'POST' }); setData(d => d && ({ ...d, alerts: d.alerts.map(a => a.id === id ? { ...a, acknowledged: true } : a) })); } if (alertToast?.alert.id === id) setAlertToast(null); };
   const saveProtection = async (position, values) => {
     if (sample) { setSamplePositions(list => list.map(p => p.positionKey === position.positionKey ? { ...p, protection: { stopLoss: values.stopLoss ? Number(values.stopLoss) : null, target: values.target ? Number(values.target) : null } } : p)); setEditing(null); setToast('Preview protection saved'); setTimeout(()=>setToast(''),2500); return true; }
     const r = await fetch(`${API}/api/protections/${encodeURIComponent(position.positionKey)}`, { method:'PUT', headers:{'content-type':'application/json'}, body:JSON.stringify(values) });
@@ -234,6 +252,7 @@ function App() {
       </div>
     </main>
     {editing&&<ProtectionModal position={editing} onClose={()=>setEditing(null)} onSave={saveProtection}/>}
+    {alertToast&&<div className={`global-alert-toast ${alertToast.alert.priority==='P0'?'critical':''}`} role="alert" aria-live={alertToast.alert.priority==='P0'?'assertive':'polite'}><div className="global-alert-icon"><CircleAlert size={19}/></div><div className="global-alert-copy"><div className="global-alert-label">NEW ALERT · {alertToast.alert.priority||'NOTICE'}</div><b>{alertToast.alert.title}</b><span>{alertToast.alert.message}{alertToast.additionalCount>0?` · and ${alertToast.additionalCount} more new alert${alertToast.additionalCount===1?'':'s'}`:''}</span></div><button className="global-alert-review" onClick={()=>{setTab('alerts');setAlertToast(null);clearTimeout(alertToastTimerRef.current);}}>Review on Attention</button><button className="global-alert-dismiss" aria-label="Dismiss alert notification" title="Dismiss notification" onClick={()=>{setAlertToast(null);clearTimeout(alertToastTimerRef.current);}}>×</button></div>}
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
   </div>;
 }
