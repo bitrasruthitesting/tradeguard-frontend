@@ -310,7 +310,7 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState(() => emptyPaperForm(todayIST(), 'NIFTY'));
+  const [form, setForm] = useState(() => emptyPaperForm('NIFTY', todayIST()));
   const [storageLoadedKey, setStorageLoadedKey] = useState('');
   const paperStorageKey = `${form.underlying}:${form.date}`;
   const dayRef = useRef(todayIST());
@@ -343,7 +343,7 @@ function PaperTrading() {
         const nextDay = todayIST();
         if (nextDay !== dayRef.current) {
           dayRef.current = nextDay;
-          setForm(current => emptyPaperForm(nextDay, current.underlying));
+          setForm(current => emptyPaperForm(current.underlying, nextDay));
           setRun(null);
           setError('');
         }
@@ -402,8 +402,8 @@ function PaperTrading() {
   const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const changeUnderlying = value => setForm(emptyPaperForm(form.date, value));
-  const changeDate = value => { setForm(emptyPaperForm(value, form.underlying)); setRun(null); setError(''); };
+  const changeUnderlying = value => setForm(emptyPaperForm(value, form.date));
+  const changeDate = value => { setForm(emptyPaperForm(form.underlying, value)); setRun(null); setError(''); };
   const resetCurrentInputs = async () => {
     if (!window.confirm(`Reset saved ${form.underlying} inputs for ${form.date}? Other dates and markets will be kept.`)) return;
     try {
