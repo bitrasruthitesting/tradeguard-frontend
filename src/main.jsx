@@ -5,6 +5,7 @@ import './styles.css';
 import './paper.css';
 import './paperArchive.css';
 import './paperArchiveControls.css';
+import './mobile.css';
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : 'https://srv.srv2256817.hstgr.cloud');
 const money = v => v == null ? '—' : `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -248,24 +249,26 @@ function App() {
   };
 
   const toggleSidebar = () => setSidebarCollapsed(value => { const next = !value; try { localStorage.setItem('trade-guardian-sidebar-collapsed', String(next)); } catch {} return next; });
+  const navigate = value => { setTab(value); if(window.innerWidth <= 640){ setSidebarCollapsed(true); try { localStorage.setItem('trade-guardian-sidebar-collapsed', 'true'); } catch {} } };
   if(!legacyInputsReady)return <div className="app-shell"><main className="main"><section className="panel"><div className="eyebrow">MONGODB STORAGE</div><h2>Migrating saved strategy inputs</h2><p>Copying your existing dated input sets into MongoDB before opening the monitors.</p></section></main></div>;
   return <div className={`app-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Waves size={19}/></div><div><b>SAHI</b><span>TRADE GUARDIAN</span></div></div>
       <div className="side-label">WORKSPACE</div>
-      <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>setTab('alerts')} title="Attention"><Bell size={17}/><span>Attention</span>{alerts.length>0&&<i>{alerts.length}</i>}</button>
-      <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>setTab('positions')} title="Positions"><Gauge size={17}/><span>Positions</span>{positions.length>0&&<i>{positions.length}</i>}</button>
-      <button className={`nav-item ${tab==='orders'?'selected':''}`} onClick={()=>setTab('orders')} title="Order activity"><Radio size={17}/><span>Order activity</span></button>
-      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>setTab('paper')} title="Paper backtest"><Clock3 size={17}/><span>Paper backtest</span></button>
-      <button className={`nav-item ${tab==='niftyLive'?'selected':''}`} onClick={()=>setTab('niftyLive')} title="NIFTY live monitor"><Activity size={17}/><span>NIFTY live monitor</span></button>
-      <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>setTab('goldmLive')} title="GOLDM manual monitor"><Coins size={17}/><span>GOLDM manual monitor</span></button>
+      <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>navigate('alerts')} title="Attention"><Bell size={17}/><span>Attention</span>{alerts.length>0&&<i>{alerts.length}</i>}</button>
+      <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>navigate('positions')} title="Positions"><Gauge size={17}/><span>Positions</span>{positions.length>0&&<i>{positions.length}</i>}</button>
+      <button className={`nav-item ${tab==='orders'?'selected':''}`} onClick={()=>navigate('orders')} title="Order activity"><Radio size={17}/><span>Order activity</span></button>
+      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>navigate('paper')} title="Paper backtest"><Clock3 size={17}/><span>Paper backtest</span></button>
+      <button className={`nav-item ${tab==='niftyLive'?'selected':''}`} onClick={()=>navigate('niftyLive')} title="NIFTY live monitor"><Activity size={17}/><span>NIFTY live monitor</span></button>
+      <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>navigate('goldmLive')} title="GOLDM manual monitor"><Coins size={17}/><span>GOLDM manual monitor</span></button>
       <div className="side-label engines-label">INTELLIGENCE</div>
-      <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>setTab('engines')} title="Monitoring engines"><Eye size={17}/><span>Monitoring engines</span></button>
+      <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>navigate('engines')} title="Monitoring engines"><Eye size={17}/><span>Monitoring engines</span></button>
       <div className="side-spacer"/>
       <div className="sidebar-rule"/>
       <button className="nav-item" onClick={()=>sendDiscipline('fomo')} title="Discipline check-in"><Shield size={17}/><span>Discipline check-in</span></button>
       <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'SAHI linked':sample?'Preview mode':'Connection needs attention'}</span><button onClick={()=>setTab('engines')} aria-label="Connection details"><ChevronDown size={15}/></button></div>
     </aside>
+    {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
       <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
       <div className="content">
