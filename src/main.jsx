@@ -42,7 +42,7 @@ const storageInputUrl = (scope,market,date) => `${API}/api/storage/inputs?scope=
 const saveStoredInput = (scope,market,date,input) => fetch(`${API}/api/storage/inputs`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({scope,market,date,input})});
 const deleteStoredInput = (scope,market,date) => fetch(storageInputUrl(scope,market,date),{method:'DELETE',headers:storageHeaders()});
 const saveStoredTimeline = (market,date,events) => fetch(`${API}/api/storage/timeline/${encodeURIComponent(market)}`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({date,events})});
-const storageResponse = async response => { let body={}; try{body=await response.json();}catch{} if(!response.ok)throw new Error(body.error||`MongoDB storage request failed (HTTP ${response.status}).`); return body; };
+const storageResponse = async response => { response=await response; let body={}; try{body=await response.json();}catch{} if(!response.ok)throw new Error(body.error||`MongoDB storage request failed (HTTP ${response.status}).`); return body; };
 const restoreTargets = (saved, empty) => Array.isArray(saved) && (saved.length === 5 || saved.length === 6) ? [...saved, ...Array(Math.max(0, 6 - saved.length)).fill('')] : empty;
 const hasStrategyInputs = form => Boolean(form?.expiry||form?.strike||form?.high||form?.low||form?.targets?.some(Boolean));
 const collectLegacyStrategyInputs = () => {
