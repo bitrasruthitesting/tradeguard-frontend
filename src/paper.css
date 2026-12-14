@@ -50,6 +50,7 @@
 .dhan-session-notice.closed{border-color:#3a4146;background:#171d21;color:#aab1b5}
 .engine-state.closed{background:#22282c;color:#aab1b5;filter:grayscale(1);opacity:.85;max-width:155px;text-align:center;line-height:1.35;white-space:normal}
 .live-input-fieldset{min-width:0;margin:0;padding:0;border:0}
+.dhan-price-hint{display:block;margin:8px 0 2px;color:#86a8b8;font:400 10px/1.45 'DM Sans',sans-serif}
 .live-input-fieldset.market-closed{opacity:.58;filter:grayscale(.55)}
 .live-input-fieldset.market-closed label small{color:#89959a}
 .dhan-activity-card.market-closed-card{border-color:#26343a}
