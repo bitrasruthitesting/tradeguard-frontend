@@ -336,6 +336,10 @@ function DhanApiPage() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [market, setMarket] = useState('NIFTY');
+  const [form, setForm] = useState(() => ({ ...emptyPaperForm('NIFTY', todayIST()), takeProfit: '' }));
+  const [run, setRun] = useState(null);
+  const [backtestBusy, setBacktestBusy] = useState(false);
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -351,10 +355,23 @@ function DhanApiPage() {
   };
   useEffect(() => { refresh(); }, []);
   const connected = Boolean(status?.connected);
+  const setField = (name, value) => setForm(current => ({ ...current, [name]: value }));
+  const setTarget = (index, value) => setForm(current => { const targets = [...current.targets]; targets[index] = value; return { ...current, targets }; });
+  const runBacktest = async event => {
+    event.preventDefault(); setBacktestBusy(true); setError(''); setRun(null);
+    try {
+      const response = await fetch(`${API}/api/dhan/strategy/backtest`, { method: 'POST', headers: { 'content-type': 'application/json', ...storageHeaders() }, body: JSON.stringify({ ...form, underlying: market, takeProfit: form.takeProfit || null }) });
+      const text = await response.text(); let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Backtest returned non-JSON HTTP ${response.status}. Check the API host and backend deployment.`); }
+      if (!response.ok) throw new Error(body.error || 'Dhan-strategy backtest failed.');
+      setRun(body);
+    } catch (e) { setError(e.message || 'Dhan-strategy backtest failed.'); }
+    finally { setBacktestBusy(false); }
+  };
   return <div className="paper-layout">
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrderWritesImplemented?'active':'needs-setup'}`}>{connected?(status?.liveOrderWritesImplemented?'EXECUTION READY':'ACCOUNT CONNECTED'):'SETUP'}</span></div>
-      <p className="paper-intro">Dhan is being added in a separate API namespace. SAHI routes and live managers remain separate. This page never displays or stores your Dhan token, API key, PIN, or TOTP seed.</p>
+      <p className="paper-intro">Dhan uses a separate broker namespace. Existing SAHI live managers are not changed. Dhan credentials stay on the backend and are never shown here.</p>
       {loading&&!status&&<div className="catalog-status">Checking Dhan backend configuration…</div>}
       {error&&<div className="form-error paper-error">{error}</div>}
       {status&&<div className="paper-summary">
@@ -376,7 +393,27 @@ function DhanApiPage() {
         <div className="engine-item"><div className="engine-icon"><Radio size={16}/></div><div><b>Broker-side protection</b><span>Dhan Super Orders support entry, target, stop loss and trailing SL. The Dhan manager will reconcile actual order state before managing a position.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
         <div className="engine-item"><div className="engine-icon"><Clock3 size={16}/></div><div><b>Historical backtests</b><span>Past GOLDM tests will use the archived SAHI candles you approved because Dhan does not provide expired MCX history.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
       </div>
-      <div className="paper-disclaimer"><ShieldCheck size={15}/> Live order placement is not enabled by this setup page. No Dhan order has been submitted.</div>
+      <div className="paper-disclaimer"><ShieldCheck size={15}/> This panel does not submit live orders. Keep live execution disabled until the strategy manager is completed and verified.</div>
+    </section>
+    <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">STRATEGY INPUTS</div><h2>Dhan strategy backtest</h2></div><Activity size={17}/></div>
+      <p className="paper-intro">Replays the shared entry, risk, checkpoint, re-entry and cutoff rules on archived SAHI candles. It does not place Dhan orders.</p>
+      <form onSubmit={runBacktest}>
+        <div className="paper-fields">
+          <label>Market<select value={market} onChange={e=>{const next=e.target.value;setMarket(next);setForm({...emptyPaperForm(next,todayIST()),takeProfit:''});setRun(null);}}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM</option></select></label>
+          <label>Backtest date<input type="date" value={form.date} onChange={e=>setField('date',e.target.value)} required/></label>
+          <label>Option expiry<input type="date" value={form.expiry} onChange={e=>setField('expiry',e.target.value)} required/></label>
+          <label>Strike<input type="number" min="0" step="0.05" value={form.strike} onChange={e=>setField('strike',e.target.value)} required/></label>
+          <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setField('lots',e.target.value)} required/></label>
+          <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={e=>setField('lotSize',e.target.value)} required/></label>
+          <label>High premium<input type="number" min="0" step="0.05" value={form.high} onChange={e=>setField('high',e.target.value)} required/></label>
+          <label>Low premium<input type="number" min="0" step="0.05" value={form.low} onChange={e=>setField('low',e.target.value)} required/></label>
+          {form.targets.map((target,index)=><label key={index}>T{index+1}{index===6?' (optional)':''}<input type="number" min="0" step="0.05" value={target} onChange={e=>setTarget(index,e.target.value)} required={index<6}/></label>)}
+          <label>Separate TP premium (optional)<input type="number" min="0" step="0.05" value={form.takeProfit} onChange={e=>setField('takeProfit',e.target.value)} placeholder="Leave blank for no fixed TP"/></label>
+        </div>
+        <button className="primary-button" disabled={backtestBusy}>{backtestBusy?'Running replay…':'Run Dhan strategy backtest'} <Activity size={15}/></button>
+      </form>
+      {run&&<div className="paper-result-panel"><div className="paper-summary"><div><span>RESULT</span><b>{run.run?.status}</b></div><div><span>GROSS P&L</span><b>{money(run.run?.grossPnl||0)}</b></div><div><span>CONTRACT</span><b>{run.contract?.ce?.symbol} / {run.contract?.pe?.symbol}</b></div><div><span>DATA</span><b>{run.dataSource}</b></div></div><div className="paper-events">{(run.run?.events||[]).slice(-20).map((item,index)=><div className="paper-event" key={`${item.type}-${item.timestamp}-${index}`}><time>{item.timestamp?time(item.timestamp):'—'}</time><b>{item.type}</b><span>{item.message}</span></div>)}</div></div>}
     </section>
   </div>;
 }
