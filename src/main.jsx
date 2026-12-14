@@ -341,6 +341,7 @@ function DhanApiPage() {
   const [run, setRun] = useState(null);
   const [backtestBusy, setBacktestBusy] = useState(false);
   const [contracts, setContracts] = useState([]);
+  const [contractSpot, setContractSpot] = useState(null);
   const [contractError, setContractError] = useState('');
   const [liveKey, setLiveKey] = useState('');
   const [liveConsent, setLiveConsent] = useState(false);
@@ -367,13 +368,13 @@ function DhanApiPage() {
   const livePlan = status?.livePlan || null;
   useEffect(() => {
     let active = true;
-    setContractError(''); setContracts([]);
+    setContractError(''); setContracts([]); setContractSpot(null);
     fetch(`${API}/api/dhan/contracts?market=${encodeURIComponent(market)}`, { headers: storageHeaders(), cache: 'no-store' }).then(async response => {
       const text = await response.text(); let body;
       try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Contract lookup returned non-JSON HTTP ${response.status}.`); }
       if (!response.ok) throw new Error(body.error || 'Could not load Dhan contracts.');
-      if (active) setContracts(body.pairs || []);
-    }).catch(e => { if (active) setContractError(e.message); });
+      if (active) { setContracts(body.pairs || []); setContractSpot(Number(body.reference?.price) || null); }
+    }).catch(e => { if (active) { setContractError(e.message); setContractSpot(null); } });
     return () => { active = false; };
   }, [market]);
   const setField = (name, value) => setForm(current => ({ ...current, [name]: value }));
@@ -389,7 +390,8 @@ function DhanApiPage() {
     } catch (e) { setError(e.message || 'Dhan-strategy backtest failed.'); }
     finally { setBacktestBusy(false); }
   };
-  const selectedLiveContract = contracts.find(pair => pair.expiry === form.expiry && Number(pair.strike) === Number(form.strike));
+  const visibleContracts = contractSpot ? contracts.filter(pair => strikesNearAtm(contracts, pair.expiry, contractSpot).includes(Number(pair.strike))) : [];
+  const selectedLiveContract = visibleContracts.find(pair => pair.expiry === form.expiry && Number(pair.strike) === Number(form.strike));
   const liveAction = async action => {
     setLiveBusy(true); setError('');
     try {
@@ -438,7 +440,7 @@ function DhanApiPage() {
       {!livePlan?.armed&&<>
         <div className="paper-fields">
           <label>Market<select value={market} onChange={e=>{const next=e.target.value;setMarket(next);setForm({...emptyPaperForm(next,todayIST()),takeProfit:''});setRun(null);}}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM</option></select></label>
-          <label>Live expiry / strike<select value={selectedLiveContract?`${selectedLiveContract.expiry}|${selectedLiveContract.strike}`:''} onChange={e=>{const pair=contracts.find(item=>`${item.expiry}|${item.strike}`===e.target.value);if(pair)setForm(current=>({...current,expiry:pair.expiry,strike:String(pair.strike),lotSize:String(pair.lotSize)}));}} required><option value="">Select Dhan contract</option>{contracts.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {pair.strike} · {pair.CE.symbol} / {pair.PE.symbol}</option>)}</select></label>
+          <label>Live expiry / strike<select value={selectedLiveContract?`${selectedLiveContract.expiry}|${selectedLiveContract.strike}`:''} onChange={e=>{const pair=visibleContracts.find(item=>`${item.expiry}|${item.strike}`===e.target.value);if(pair)setForm(current=>({...current,expiry:pair.expiry,strike:String(pair.strike),lotSize:String(pair.lotSize)}));}} required><option value="">{contractError?'Dhan contracts unavailable':contractSpot?'Select Dhan contract':'Locating ATM from Dhan quote…'}</option>{visibleContracts.map(pair=>{const strikes=[...new Set(contracts.filter(item=>item.expiry===pair.expiry).map(item=>Number(item.strike)))].sort((a,b)=>a-b);const atm=nearestStrike(contracts,pair.expiry,contractSpot);const offset=strikes.indexOf(Number(pair.strike))-strikes.indexOf(atm);const sideLabel=offset===0?'ATM':offset<0?`${Math.abs(offset)} step ITM CE / OTM PE`:`${offset} step OTM CE / ITM PE`;return <option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {Number(pair.strike).toLocaleString('en-IN')} · {sideLabel} · {pair.CE.symbol} / {pair.PE.symbol}</option>;})}</select><small>{contractSpot?`Showing ATM ± 2 strikes from Dhan underlying quote ₹${contractSpot.toLocaleString('en-IN')}, for each expiry.`:'Only nearby strikes will show once the live Dhan underlying quote loads.'}</small></label>
           <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setField('lots',e.target.value)} required/></label>
           <label>Units per lot<input type="number" value={selectedLiveContract?.lotSize ?? form.lotSize} readOnly/></label>
           <label>High premium<input type="number" min="0" step="0.05" value={form.high} onChange={e=>setField('high',e.target.value)} required/></label>
