@@ -340,7 +340,10 @@ function DhanApiPage() {
     setLoading(true); setError('');
     try {
       const response = await fetch(`${API}/api/dhan/status`, { cache: 'no-store' });
-      const body = await response.json();
+      const text = await response.text();
+      let body;
+      try { body = text ? JSON.parse(text) : {}; }
+      catch { throw new Error(`Dhan status returned non-JSON HTTP ${response.status}. Check that the frontend API URL points to the active backend.`); }
       setStatus(body);
       if (!response.ok) setError(body.error || 'Dhan connection check failed.');
     } catch (e) { setError(e.message || 'Could not reach the backend.'); }
@@ -350,7 +353,7 @@ function DhanApiPage() {
   const connected = Boolean(status?.connected);
   return <div className="paper-layout">
     <section className="panel">
-      <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected?'active':'needs-setup'}`}>{connected?'CONNECTED':'SETUP'}</span></div>
+      <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrderWritesImplemented?'active':'needs-setup'}`}>{connected?(status?.liveOrderWritesImplemented?'EXECUTION READY':'ACCOUNT CONNECTED'):'SETUP'}</span></div>
       <p className="paper-intro">Dhan is being added in a separate API namespace. SAHI routes and live managers remain separate. This page never displays or stores your Dhan token, API key, PIN, or TOTP seed.</p>
       {loading&&!status&&<div className="catalog-status">Checking Dhan backend configuration…</div>}
       {error&&<div className="form-error paper-error">{error}</div>}
@@ -359,9 +362,9 @@ function DhanApiPage() {
         <div><span>DHAN PROFILE</span><b>{connected?'Reachable':'Not connected'}</b></div>
         <div><span>DATA PLAN</span><b>{status.dataPlan||'Unverified'}</b></div>
         <div><span>TOKEN VALID UNTIL</span><b>{status.tokenValidity||'—'}</b></div>
-        <div><span>LIVE ORDER WRITES</span><b>{status.liveOrderWritesImplemented?'Implemented':'Locked during build'}</b></div>
+        <div><span>LIVE ORDER WRITES</span><b>{status.liveOrderWritesImplemented?'Implemented':'Not implemented'}</b></div>
       </div>}
-      {status?.message&&<div className={connected?'catalog-status':'catalog-missing'}>{status.message}</div>}
+      {status?.message&&<div className={connected&&status?.liveOrderWritesImplemented?'catalog-status':'catalog-missing'}>{status.message}</div>}
       {status?.missing?.length>0&&<div className="catalog-missing"><b>Dhan backend setup still needs:</b><span>{status.missing.join(' · ')}</span></div>}
       <button className="table-action paper-reset-button" type="button" onClick={refresh} disabled={loading}>{loading?'Checking…':'Check Dhan connection'}</button>
     </section>
