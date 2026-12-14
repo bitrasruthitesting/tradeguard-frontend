@@ -330,11 +330,18 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   const [expiries, setExpiries] = useState([]);
   const [spot, setSpot] = useState(null);
   const [contractError, setContractError] = useState('');
+  const [contractRetry, setContractRetry] = useState(0);
+  const [contractRetryAfter, setContractRetryAfter] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState(null);
   const [liveKey, setLiveKey] = useState('');
   const [consent, setConsent] = useState(false);
+  useEffect(() => {
+    if (!contractRetryAfter) return undefined;
+    const timer = setTimeout(() => setContractRetryAfter(value => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [contractRetryAfter]);
   const date = live ? liveDay : form.date;
   const scope = live ? 'dhan-live' : 'dhan-paper';
   const storageKey = dhanInputLocalKey(scope, market, date);
@@ -363,8 +370,12 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
     const url = live ? `${API}/api/dhan/contracts?market=${market}` : `${API}/api/paper/contracts?underlying=${market}&date=${encodeURIComponent(form.date)}`;
     privateFetch(url, { headers: storageHeaders(), cache: 'no-store' }).then(async response => {
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || `Could not load ${market} contracts (HTTP ${response.status}).`);
       if (!active) return;
+      if (!response.ok) {
+        if (body.code === 'DHAN_RATE_LIMITED') setContractRetryAfter(Math.max(5, Number(body.retryAfterSeconds) || 0));
+        throw new Error(body.error || `Could not load ${market} contracts (HTTP ${response.status}).`);
+      }
+      setContractRetryAfter(0);
       const pairs = live ? body.pairs || [] : body.contracts || [];
       const nextExpiries = body.expiries || [...new Set(pairs.map(item => item.expiry))];
       setContracts(pairs); setExpiries(nextExpiries);
@@ -378,7 +389,7 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
       });
     }).catch(error => active && setContractError(error.message));
     return () => { active = false; };
-  }, [live, market, live ? '' : form.date]);
+  }, [live, market, live ? '' : form.date, contractRetry]);
   useEffect(() => {
     if (live || market !== 'GOLDM' || !form.expiry || !contracts.length) return undefined;
     let active = true;
@@ -432,7 +443,7 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   };
   return <section className="panel dhan-instrument-card">
     <div className="panel-heading"><div><div className="eyebrow">{live ? 'LIVE STRATEGY' : 'HISTORICAL REPLAY'} · {market}</div><h2>{market === 'GOLDM' ? 'GOLDM · Gold Mini' : 'NIFTY'} {live ? 'live' : 'backtest'}</h2></div><span className={`engine-state ${plan?.armed && plan.plan?.underlying === market ? 'active' : 'needs-setup'}`}>{live ? (plan?.armed && plan.plan?.underlying === market ? 'ARMED' : plan?.armed ? 'OTHER MARKET ARMED' : 'READY') : 'SIMULATION'}</span></div>
-    {contractError && <div className="form-error">{contractError}</div>}{error && <div className="form-error">{error}</div>}
+    {contractError && <div className="form-error">{contractError}{/rate.limit|too many requests/i.test(contractError)&&<button className="table-action" type="button" disabled={contractRetryAfter>0} onClick={()=>setContractRetry(value=>value+1)}>{contractRetryAfter?`Retry in ${contractRetryAfter}s`:'Retry contract lookup'}</button>}</div>}{error && <div className="form-error">{error}</div>}
     {live && plan?.armed && plan.plan?.underlying === market ? <><div className="paper-summary"><div><span>CONTRACT</span><b>{plan.plan?.expiry} · {plan.plan?.strike}</b></div><div><span>STATE</span><b>{plan.state}</b></div><div><span>LOTS</span><b>{plan.plan?.lots} × {plan.plan?.lotSize}</b></div><div><span>TP / SL</span><b>{plan.plan?.takeProfit} / {plan.plan?.currentStop || 'Waiting'}</b></div></div><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="Enter key to manage this plan"/></label><div className="dhan-manage-actions">{plan.plan?.paused && <button className="table-action" type="button" disabled={!liveKey||busy||!status?.liveOrdersEnabled} onClick={()=>planAction('resume')}>Resume after reconciliation</button>}<button className="table-action" type="button" disabled={!liveKey||busy} onClick={()=>planAction('disarm')}>Disarm plan</button></div></> : <form onSubmit={live ? event => event.preventDefault() : runBacktest}>
       <div className="paper-fields">{!live && <label>Backtest date<input type="date" value={form.date} onChange={e=>{setRun(null);setField('date',e.target.value);}} required/></label>}
         {live ? <label>Expiry · strike<select value={selected?`${selected.expiry}|${selected.strike}`:''} onChange={e=>changeContract(e.target.value)} required><option value="">{contractError?'Contracts unavailable':'Select nearby Dhan contract'}</option>{visible.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select><small>{spot?`Showing two strikes each side of ATM · quote ₹${spot.toLocaleString('en-IN')}`:'Loading underlying quote and strikes…'}</small></label> : <><label>Option expiry<select value={form.expiry} onChange={e=>{const expiry=e.target.value;const strike=nearestStrike(contracts,expiry,spot);const pair=contracts.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));setForm(old=>({...old,expiry,strike:strike==null?'':String(strike),lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select expiry</option>{expiries.map(item=><option key={item} value={item}>{item}</option>)}</select></label><label>Strike<select value={form.strike} onChange={e=>{const pair=visible.find(item=>Number(item.strike)===Number(e.target.value));setForm(old=>({...old,strike:e.target.value,lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select strike</option>{visible.map(pair=><option key={pair.strike} value={pair.strike}>{Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select></label></>}
