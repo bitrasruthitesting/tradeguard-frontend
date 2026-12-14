@@ -340,6 +340,11 @@ function DhanApiPage() {
   const [form, setForm] = useState(() => ({ ...emptyPaperForm('NIFTY', todayIST()), takeProfit: '' }));
   const [run, setRun] = useState(null);
   const [backtestBusy, setBacktestBusy] = useState(false);
+  const [contracts, setContracts] = useState([]);
+  const [contractError, setContractError] = useState('');
+  const [liveKey, setLiveKey] = useState('');
+  const [liveConsent, setLiveConsent] = useState(false);
+  const [liveBusy, setLiveBusy] = useState(false);
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -353,8 +358,24 @@ function DhanApiPage() {
     } catch (e) { setError(e.message || 'Could not reach the backend.'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(() => refresh(), 10000);
+    return () => clearInterval(timer);
+  }, []);
   const connected = Boolean(status?.connected);
+  const livePlan = status?.livePlan || null;
+  useEffect(() => {
+    let active = true;
+    setContractError(''); setContracts([]);
+    fetch(`${API}/api/dhan/contracts?market=${encodeURIComponent(market)}`, { headers: storageHeaders(), cache: 'no-store' }).then(async response => {
+      const text = await response.text(); let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Contract lookup returned non-JSON HTTP ${response.status}.`); }
+      if (!response.ok) throw new Error(body.error || 'Could not load Dhan contracts.');
+      if (active) setContracts(body.pairs || []);
+    }).catch(e => { if (active) setContractError(e.message); });
+    return () => { active = false; };
+  }, [market]);
   const setField = (name, value) => setForm(current => ({ ...current, [name]: value }));
   const setTarget = (index, value) => setForm(current => { const targets = [...current.targets]; targets[index] = value; return { ...current, targets }; });
   const runBacktest = async event => {
@@ -368,9 +389,23 @@ function DhanApiPage() {
     } catch (e) { setError(e.message || 'Dhan-strategy backtest failed.'); }
     finally { setBacktestBusy(false); }
   };
+  const selectedLiveContract = contracts.find(pair => pair.expiry === form.expiry && Number(pair.strike) === Number(form.strike));
+  const liveAction = async action => {
+    setLiveBusy(true); setError('');
+    try {
+      const response = await fetch(`${API}/api/dhan/live-plan/${action}`, { method: 'POST', headers: { ...storageHeaders(), 'X-Dhan-Live-Order-Key': liveKey.trim() }, ...(action === 'arm' ? { body: JSON.stringify({ ...form, underlying: market, expiry: selectedLiveContract?.expiry || form.expiry, strike: selectedLiveContract?.strike ?? form.strike, lotSize: selectedLiveContract?.lotSize ?? form.lotSize, takeProfit: form.takeProfit }) } : {}) });
+      const text = await response.text(); let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Dhan live-plan returned non-JSON HTTP ${response.status}.`); }
+      if (!response.ok) throw new Error(body.error || `Could not ${action} the Dhan plan.`);
+      setStatus(current => ({ ...(current || {}), livePlan: body, liveOrdersEnabled: body.enabled }));
+      if (action === 'arm') { setLiveKey(''); setLiveConsent(false); }
+      await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setLiveBusy(false); }
+  };
   return <div className="paper-layout">
     <section className="panel">
-      <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrderWritesImplemented?'active':'needs-setup'}`}>{connected?(status?.liveOrderWritesImplemented?'EXECUTION READY':'ACCOUNT CONNECTED'):'SETUP'}</span></div>
+      <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrdersEnabled?'active':'needs-setup'}`}>{connected?(status?.liveOrdersEnabled?'LIVE GATES ON':'LIVE LOCKED'):'SETUP'}</span></div>
       <p className="paper-intro">Dhan uses a separate broker namespace. Existing SAHI live managers are not changed. Dhan credentials stay on the backend and are never shown here.</p>
       {loading&&!status&&<div className="catalog-status">Checking Dhan backend configuration…</div>}
       {error&&<div className="form-error paper-error">{error}</div>}
@@ -388,12 +423,34 @@ function DhanApiPage() {
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">IMPLEMENTATION STATUS</div><h2>Strategy and protection</h2></div><ShieldCheck size={17}/></div>
       <div className="engine-grid">
-        <div className="engine-item"><div className="engine-icon"><Activity size={16}/></div><div><b>NIFTY and GOLDM strategy</b><span>Existing entry, re-entry, cutoff, stop and checkpoint rules will be kept under Dhan-specific managers.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
-        <div className="engine-item"><div className="engine-icon"><Landmark size={16}/></div><div><b>Separate fixed TP price</b><span>Each Dhan plan will have its own editable TP price; T1–T6 remain strategy checkpoints.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
-        <div className="engine-item"><div className="engine-icon"><Radio size={16}/></div><div><b>Broker-side protection</b><span>Dhan Super Orders support entry, target, stop loss and trailing SL. The Dhan manager will reconcile actual order state before managing a position.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
-        <div className="engine-item"><div className="engine-icon"><Clock3 size={16}/></div><div><b>Historical backtests</b><span>Past GOLDM tests will use the archived SAHI candles you approved because Dhan does not provide expired MCX history.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
+        <div className="engine-item"><div className="engine-icon"><Activity size={16}/></div><div><b>NIFTY and GOLDM strategy</b><span>Shared entry, re-entry, cutoff, risk, and T1–T6/T7 trail rules run through the separate Dhan monitor.</span></div><span className="engine-state active">BUILT</span></div>
+        <div className="engine-item"><div className="engine-icon"><Landmark size={16}/></div><div><b>Separate fixed TP price</b><span>Each armed plan sends its own fixed broker TP; T1–T6 remain flexible trail checkpoints.</span></div><span className="engine-state active">BUILT</span></div>
+        <div className="engine-item"><div className="engine-icon"><Radio size={16}/></div><div><b>Broker-side protection</b><span>Dhan Super Orders carry entry, target and stop; the monitor reconciles fills and updates the SL trail.</span></div><span className="engine-state active">BUILT</span></div>
+        <div className="engine-item"><div className="engine-icon"><Clock3 size={16}/></div><div><b>Historical backtests</b><span>Expired GOLDM replay uses the archived SAHI candles you approved; NIFTY and GOLDM replay remain separate from live orders.</span></div><span className="engine-state active">BUILT</span></div>
       </div>
-      <div className="paper-disclaimer"><ShieldCheck size={15}/> This panel does not submit live orders. Keep live execution disabled until the strategy manager is completed and verified.</div>
+      <div className="paper-disclaimer"><ShieldCheck size={15}/> Dhan orders are separate from SAHI. A live order is only submitted after the strategy signal, risk checks and your explicit arm confirmation.</div>
+    </section>
+    <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">DHAN LIVE PLAN</div><h2>NIFTY / GOLDM order placement</h2></div><span className={`engine-state ${livePlan?.armed?'active':status?.liveOrdersEnabled?'needs-setup':'needs-setup'}`}>{livePlan?.armed?'ARMED':status?.liveOrdersEnabled?'READY TO ARM':'LOCKED'}</span></div>
+      <p className="paper-intro">Uses the selected contract and the same completed-candle entry, risk, cutoff, re-entry and T1–T6/T7 trail rules. A separate fixed TP is sent with the broker SL. One Dhan plan can be armed at a time; disarm only when its position and attached orders are confirmed flat. No order is sent while the VPS live gates are off.</p>
+      {contractError&&<div className="form-error">{contractError}</div>}
+      {livePlan?.message&&<div className={livePlan.armed?'catalog-status':'catalog-missing'}>{livePlan.message}</div>}
+      {!livePlan?.armed&&<>
+        <div className="paper-fields">
+          <label>Market<select value={market} onChange={e=>{const next=e.target.value;setMarket(next);setForm({...emptyPaperForm(next,todayIST()),takeProfit:''});setRun(null);}}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM</option></select></label>
+          <label>Live expiry / strike<select value={selectedLiveContract?`${selectedLiveContract.expiry}|${selectedLiveContract.strike}`:''} onChange={e=>{const pair=contracts.find(item=>`${item.expiry}|${item.strike}`===e.target.value);if(pair)setForm(current=>({...current,expiry:pair.expiry,strike:String(pair.strike),lotSize:String(pair.lotSize)}));}} required><option value="">Select Dhan contract</option>{contracts.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {pair.strike} · {pair.CE.symbol} / {pair.PE.symbol}</option>)}</select></label>
+          <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setField('lots',e.target.value)} required/></label>
+          <label>Units per lot<input type="number" value={selectedLiveContract?.lotSize ?? form.lotSize} readOnly/></label>
+          <label>High premium<input type="number" min="0" step="0.05" value={form.high} onChange={e=>setField('high',e.target.value)} required/></label>
+          <label>Low premium<input type="number" min="0" step="0.05" value={form.low} onChange={e=>setField('low',e.target.value)} required/></label>
+          {form.targets.map((target,index)=><label key={index}>T{index+1}{index===6?' (optional)':''}<input type="number" min="0" step="0.05" value={target} onChange={e=>setTarget(index,e.target.value)} required={index<6}/></label>)}
+          <label>Separate fixed TP premium<input type="number" min="0" step="0.05" value={form.takeProfit} onChange={e=>setField('takeProfit',e.target.value)} required/></label>
+        </div>
+        <label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="DHAN_LIVE_ARM_KEY from VPS"/></label>
+        <label className="consent-row"><input type="checkbox" checked={liveConsent} onChange={e=>setLiveConsent(e.target.checked)}/> I authorize this Dhan plan to place entries, broker-side TP/SL, stop updates and exits for the selected market today.</label>
+        <button className="primary-button" type="button" disabled={!connected||!status?.liveOrdersEnabled||!liveKey||!liveConsent||!selectedLiveContract||liveBusy||Boolean(livePlan?.armed)} onClick={()=>liveAction('arm')}>{liveBusy?'Checking Dhan…':'Arm Dhan live plan'} <ShieldCheck size={15}/></button>
+      </>}
+      {livePlan?.armed&&<><div className="paper-summary"><div><span>MARKET / CONTRACT</span><b>{livePlan.plan?.underlying} · {livePlan.plan?.expiry} · {livePlan.plan?.strike}</b></div><div><span>STATE</span><b>{livePlan.state}</b></div><div><span>LOTS / QUANTITY</span><b>{livePlan.plan?.lots} × {livePlan.plan?.lotSize}</b></div><div><span>FIXED TP / CURRENT SL</span><b>{livePlan.plan?.takeProfit} / {livePlan.plan?.currentStop||'Waiting for entry'}</b></div><div><span>DHAN SUPER ORDER</span><b>{livePlan.plan?.activeOrderId||'Awaiting strategy signal'}</b></div></div><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="Enter key to manage this plan"/></label>{livePlan.plan?.paused&&<button className="table-action" type="button" disabled={!liveKey||liveBusy||!status?.liveOrdersEnabled} onClick={()=>liveAction('resume')}>{liveBusy?'Checking Dhan…':'Resume after broker reconciliation'}</button>}<button className="table-action" type="button" style={{marginTop:8}} disabled={!liveKey||liveBusy} onClick={()=>liveAction('disarm')}>{liveBusy?'Checking…':'Disarm Dhan plan'}</button><div className="paper-events">{(livePlan.history||[]).slice(0,12).map((item,index)=><div className="paper-event" key={`${item.at||index}-${item.state}`}><time>{item.at?new Date(item.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</time><b>{String(item.state||'').replaceAll('_',' ')}</b><span>{item.message}</span></div>)}</div></>}
     </section>
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">STRATEGY INPUTS</div><h2>Dhan strategy backtest</h2></div><Activity size={17}/></div>
