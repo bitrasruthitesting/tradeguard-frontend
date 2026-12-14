@@ -48,10 +48,10 @@
 .dhan-session-notice{margin:10px 0;padding:9px 11px;border:1px solid #28413c;border-radius:6px;font:500 10px/1.45 'DM Sans',sans-serif}
 .dhan-session-notice.open{background:#0d211b;color:#8bd8b5}
 .dhan-session-notice.closed{border-color:#3a4146;background:#171d21;color:#aab1b5}
+.engine-state.closed{background:#22282c;color:#aab1b5;filter:grayscale(1);opacity:.85;max-width:155px;text-align:center;line-height:1.35;white-space:normal}
 .live-input-fieldset{min-width:0;margin:0;padding:0;border:0}
 .live-input-fieldset.market-closed{opacity:.58;filter:grayscale(.55)}
 .live-input-fieldset.market-closed label small{color:#89959a}
-.dhan-instrument-card:has(.dhan-session-notice.closed) .engine-state.needs-setup{filter:grayscale(1);opacity:.65}
 .dhan-activity-card.market-closed-card{border-color:#26343a}
 .dhan-activity-card.market-closed-card .activity-columns{opacity:.7}
 .primary-button:disabled{cursor:not-allowed;filter:grayscale(.65);opacity:.62}
