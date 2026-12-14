@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Coins, Database, Eye, Gauge, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Coins, Database, Eye, Gauge, Landmark, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, VolumeX, Waves } from 'lucide-react';
 import './styles.css';
 import './paper.css';
 import './paperArchive.css';
@@ -151,7 +151,7 @@ function App() {
   const [tab, setTab] = useState(() => {
     try {
       const saved = localStorage.getItem('trade-guardian-current-page');
-      return ['alerts', 'positions', 'orders', 'niftyTrades', 'paper', 'niftyLive', 'goldmLive', 'engines'].includes(saved) ? saved : 'alerts';
+      return ['alerts', 'positions', 'orders', 'niftyTrades', 'paper', 'niftyLive', 'goldmLive', 'dhan', 'engines'].includes(saved) ? saved : 'alerts';
     } catch { return 'alerts'; }
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -271,6 +271,7 @@ function App() {
       <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>navigate('paper')} title="Paper backtest"><Clock3 size={17}/><span>Paper backtest</span></button>
       <button className={`nav-item ${tab==='niftyLive'?'selected':''}`} onClick={()=>navigate('niftyLive')} title="NIFTY live monitor"><Activity size={17}/><span>NIFTY live monitor</span></button>
       <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>navigate('goldmLive')} title="GOLDM manual monitor"><Coins size={17}/><span>GOLDM manual monitor</span></button>
+      <button className={`nav-item ${tab==='dhan'?'selected':''}`} onClick={()=>navigate('dhan')} title="Dhan API"><Landmark size={17}/><span>Dhan API</span></button>
       <div className="side-label engines-label">INTELLIGENCE</div>
       <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>navigate('engines')} title="Monitoring engines"><Eye size={17}/><span>Monitoring engines</span></button>
       <div className="side-spacer"/>
@@ -280,7 +281,7 @@ function App() {
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
-      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='niftyTrades'?'NIFTY trade journal':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
+      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='niftyTrades'?'NIFTY trade journal':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':tab==='dhan'?'Dhan API':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
       <div className="content">
         <section className="hero-row"><div><div className="eyebrow"><span className="live-dot"/> GUARDIAN STATUS</div><h1>{critical ? 'Your attention is needed.' : 'Your risk is within view.'}</h1><p>{critical ? `${critical} immediate ${critical===1?'alert requires':'alerts require'} a decision.` : 'SAHI watches the detail. You see the decisions that matter.'}</p></div><div className={`hero-status ${connected?'safe':''}`}><div className="status-icon">{critical?<ShieldAlert size={20}/>:<ShieldCheck size={20}/>}</div><div><b>{critical?'Review critical alerts':connected?'Monitoring positions':sample?'Preview mode':'Connecting to SAHI'}</b><span>{sample?'Connect your read-only SAHI API to show your account':`${enginesOn} monitoring engines active`}</span></div></div></section>
         {sample&&<div className="preview-note"><Sparkles size={15}/><span><b>Preview mode</b> — sample positions and alerts show the intended experience. Add your rotated SAHI credentials in the backend <code>.env</code> to connect live data.</span></div>}
@@ -297,6 +298,7 @@ function App() {
         {tab==='paper'&&<PaperTrading/>}
         {tab==='niftyLive'&&<NiftyLiveMonitor onReadPause={setReadPause} readPause={readPause}/>}
         {tab==='goldmLive'&&<GoldmLiveMonitor onReadPause={setReadPause} readPause={readPause}/>}
+        {tab==='dhan'&&<DhanApiPage/>}
         <footer className="footer"><span>SAHI · Trade Guardian</span><span>Observe everything. Alert only when necessary.</span><span>Personal risk tool · No guarantee of results</span></footer>
       </div>
     </main>
@@ -328,6 +330,52 @@ function Orders({data,sample}) {
   const orderTime=order=>{for(const value of [order.created_at,order.placed_at,order.last_modified_at]){if(value==null)continue;const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>0)return numeric;const parsed=Date.parse(value);if(Number.isFinite(parsed))return parsed;}return 0;};
   const newestFirst=[...orders].sort((a,b)=>orderTime(b)-orderTime(a)||String(b.order_id||'').localeCompare(String(a.order_id||''),undefined,{numeric:true}));
   return newestFirst.length?<div className="position-table"><div className="table-head order-head"><span>INSTRUMENT</span><span>SIDE</span><span>QUANTITY</span><span>AVG. PRICE</span><span>STATUS</span><span>ORDER TIME</span></div>{newestFirst.slice(0,50).map(o=><div className="table-row order-row" key={o.order_id}><b>{o.symbol}</b><span>{o.txn_type==='B'?'BUY':'SELL'}</span><span>{o.filled_qty}/{o.qty}</span><span>{money(o.avg_price/100)}</span><span className="order-status">{o.status}</span><span>{time(o.created_at??o.placed_at??o.last_modified_at)}</span></div>)}</div>:<div className="empty"><b>No orders found today</b><span>Today's broker order activity will be shown here.</span></div>;
+}
+
+function DhanApiPage() {
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const refresh = async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await fetch(`${API}/api/dhan/status`, { cache: 'no-store' });
+      const body = await response.json();
+      setStatus(body);
+      if (!response.ok) setError(body.error || 'Dhan connection check failed.');
+    } catch (e) { setError(e.message || 'Could not reach the backend.'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { refresh(); }, []);
+  const connected = Boolean(status?.connected);
+  return <div className="paper-layout">
+    <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected?'active':'needs-setup'}`}>{connected?'CONNECTED':'SETUP'}</span></div>
+      <p className="paper-intro">Dhan is being added in a separate API namespace. SAHI routes and live managers remain separate. This page never displays or stores your Dhan token, API key, PIN, or TOTP seed.</p>
+      {loading&&!status&&<div className="catalog-status">Checking Dhan backend configuration…</div>}
+      {error&&<div className="form-error paper-error">{error}</div>}
+      {status&&<div className="paper-summary">
+        <div><span>BACKEND CREDENTIALS</span><b>{status.configured?'Configured':'Missing'}</b></div>
+        <div><span>DHAN PROFILE</span><b>{connected?'Reachable':'Not connected'}</b></div>
+        <div><span>DATA PLAN</span><b>{status.dataPlan||'Unverified'}</b></div>
+        <div><span>TOKEN VALID UNTIL</span><b>{status.tokenValidity||'—'}</b></div>
+        <div><span>LIVE ORDER WRITES</span><b>{status.liveOrderWritesImplemented?'Implemented':'Locked during build'}</b></div>
+      </div>}
+      {status?.message&&<div className={connected?'catalog-status':'catalog-missing'}>{status.message}</div>}
+      {status?.missing?.length>0&&<div className="catalog-missing"><b>Dhan backend setup still needs:</b><span>{status.missing.join(' · ')}</span></div>}
+      <button className="table-action paper-reset-button" type="button" onClick={refresh} disabled={loading}>{loading?'Checking…':'Check Dhan connection'}</button>
+    </section>
+    <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">IMPLEMENTATION STATUS</div><h2>Strategy and protection</h2></div><ShieldCheck size={17}/></div>
+      <div className="engine-grid">
+        <div className="engine-item"><div className="engine-icon"><Activity size={16}/></div><div><b>NIFTY and GOLDM strategy</b><span>Existing entry, re-entry, cutoff, stop and checkpoint rules will be kept under Dhan-specific managers.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
+        <div className="engine-item"><div className="engine-icon"><Landmark size={16}/></div><div><b>Separate fixed TP price</b><span>Each Dhan plan will have its own editable TP price; T1–T6 remain strategy checkpoints.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
+        <div className="engine-item"><div className="engine-icon"><Radio size={16}/></div><div><b>Broker-side protection</b><span>Dhan Super Orders support entry, target, stop loss and trailing SL. The Dhan manager will reconcile actual order state before managing a position.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
+        <div className="engine-item"><div className="engine-icon"><Clock3 size={16}/></div><div><b>Historical backtests</b><span>Past GOLDM tests will use the archived SAHI candles you approved because Dhan does not provide expired MCX history.</span></div><span className="engine-state needs-setup">IN PROGRESS</span></div>
+      </div>
+      <div className="paper-disclaimer"><ShieldCheck size={15}/> Live order placement is not enabled by this setup page. No Dhan order has been submitted.</div>
+    </section>
+  </div>;
 }
 
 function PaperTrading() {
