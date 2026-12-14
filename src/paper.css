@@ -5,6 +5,11 @@
 .paper-reset-button{display:block;width:100%;margin:10px 0 8px;min-height:32px}
 
 .paper-layout.dhan-workspace-layout{grid-template-columns:minmax(0,1fr)}
+.paper-layout.dhan-attention-layout{grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);grid-template-areas:"toast toast" "alerts alerts" "connection account"}
+.dhan-attention-layout .attention-toast{grid-area:toast}
+.dhan-attention-layout .dhan-alerts-panel{grid-area:alerts}
+.dhan-attention-layout .dhan-connection-panel{grid-area:connection}
+.dhan-attention-layout .dhan-account-panel{grid-area:account}
 .dhan-market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .dhan-market-card,.dhan-activity-card{min-width:0}
 .dhan-market-card .paper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -16,6 +21,7 @@
 .dhan-manage-actions{display:flex;gap:8px;flex-wrap:wrap}
 .dhan-manage-actions .table-action{flex:1}
 @media(max-width:1100px){.dhan-market-grid{grid-template-columns:1fr}}
+@media(max-width:900px){.paper-layout.dhan-attention-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"toast" "alerts" "connection" "account"}}
 @media(max-width:640px){.dhan-market-grid{gap:12px}.dhan-market-card .paper-fields,.dhan-activity-card .activity-columns{grid-template-columns:1fr}}
 
 .paper-layout>.live-timeline{grid-column:1/-1;margin-top:0}
