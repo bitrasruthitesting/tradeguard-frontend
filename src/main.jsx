@@ -39,11 +39,12 @@ const liveGoldmInputPrefix = 'trade-guardian-live-goldm:';
 const goldmSoundPreference = 'trade-guardian-goldm-sound-muted';
 const niftyTimelinePrefix = 'trade-guardian-nifty-live-timeline:';
 const goldmTimelinePrefix = 'trade-guardian-goldm-live-timeline:';
-const storageHeaders = () => ({'content-type':'application/json','X-App-Data-Key':sessionStorage.getItem('trade-guardian-app-data-key')||''});
+const storageHeaders = () => ({'content-type':'application/json','X-App-CSRF':sessionStorage.getItem('tg-csrf-token')||''});
+const privateFetch = (url, options = {}) => fetch(url, { ...options, credentials: 'include' });
 const storageInputUrl = (scope,market,date) => `${API}/api/storage/inputs?scope=${encodeURIComponent(scope)}&market=${encodeURIComponent(market)}&date=${encodeURIComponent(date)}`;
-const saveStoredInput = (scope,market,date,input) => fetch(`${API}/api/storage/inputs`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({scope,market,date,input})});
-const deleteStoredInput = (scope,market,date) => fetch(storageInputUrl(scope,market,date),{method:'DELETE',headers:storageHeaders()});
-const saveStoredTimeline = (market,date,events) => fetch(`${API}/api/storage/timeline/${encodeURIComponent(market)}`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({date,events})});
+const saveStoredInput = (scope,market,date,input) => privateFetch(`${API}/api/storage/inputs`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({scope,market,date,input})});
+const deleteStoredInput = (scope,market,date) => privateFetch(storageInputUrl(scope,market,date),{method:'DELETE',headers:storageHeaders()});
+const saveStoredTimeline = (market,date,events) => privateFetch(`${API}/api/storage/timeline/${encodeURIComponent(market)}`,{method:'PUT',headers:storageHeaders(),body:JSON.stringify({date,events})});
 const storageResponse = async response => { response=await response; let body={}; try{body=await response.json();}catch{} if(!response.ok)throw new Error(body.error||`MongoDB storage request failed (HTTP ${response.status}).`); return body; };
 const restoreTargets = (saved, empty) => Array.isArray(saved) && [5, 6, 7].includes(saved.length) ? [...saved.slice(0, 7), ...Array(Math.max(0, 7 - saved.length)).fill('')] : empty;
 const targetsForRequest = values => [...values.slice(0, 6).map(Number), ...(values[6] === '' || values[6] == null ? [] : [Number(values[6])])];
@@ -157,7 +158,7 @@ function App() {
   const [tab, setTab] = useState(() => {
     try {
       const saved = localStorage.getItem('trade-guardian-current-page');
-      return ['dhanBacktest', 'dhanLive', 'dhanStats'].includes(saved) ? saved : 'dhanBacktest';
+      return ['dhanAttention', 'dhanBacktest', 'dhanLive', 'dhanStats'].includes(saved) ? saved : 'dhanBacktest';
     } catch { return 'dhanBacktest'; }
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -172,6 +173,11 @@ function App() {
   const [now, setNow] = useState(Date.now());
   const [demo, setDemo] = useState(false);
   const [readPause, setReadPause] = useState({ manualPaused: false, cooldownActive: false, cooldownUntil: 0, retryAfterSeconds: 0, endpoints: [] });
+  const [authState, setAuthState] = useState('checking');
+  const [authError, setAuthError] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
+  const [ownerBusy, setOwnerBusy] = useState(false);
+  const [ownerCsrf, setOwnerCsrf] = useState(() => { try { return sessionStorage.getItem('tg-csrf-token') || ''; } catch { return ''; } });
   useEffect(() => { try { localStorage.setItem('trade-guardian-current-page', tab); } catch {} }, [tab]);
   const loadRef = useRef(null);
   const seenAlertIdsRef = useRef(null);
@@ -180,6 +186,32 @@ function App() {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(clock);
   }, []);
+  useEffect(() => {
+    let active = true;
+    privateFetch(`${API}/api/auth/session`, { cache: 'no-store' }).then(async response => {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Owner sign-in check failed (HTTP ${response.status}).`);
+      if (!active) return;
+      if (body.authenticated && body.csrfToken) {
+        sessionStorage.setItem('tg-csrf-token', body.csrfToken); setOwnerCsrf(body.csrfToken); setAuthState('authenticated');
+      } else { sessionStorage.removeItem('tg-csrf-token'); setAuthState(body.configured === false ? 'unconfigured' : 'signed-out'); if (body.error) setAuthError(body.error); }
+    }).catch(error => { if (active) { setAuthError(error.message); setAuthState('error'); } });
+    return () => { active = false; };
+  }, []);
+  const signInOwner = async event => {
+    event.preventDefault(); setOwnerBusy(true); setAuthError('');
+    try {
+      const response = await privateFetch(`${API}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: ownerPassword }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Sign-in failed (HTTP ${response.status}).`);
+      sessionStorage.setItem('tg-csrf-token', body.csrfToken); setOwnerCsrf(body.csrfToken); setOwnerPassword(''); setAuthState('authenticated');
+    } catch (error) { setAuthError(error.message); }
+    finally { setOwnerBusy(false); }
+  };
+  const signOutOwner = async () => {
+    try { await privateFetch(`${API}/api/auth/logout`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-App-CSRF': ownerCsrf } }); } catch {}
+    sessionStorage.removeItem('tg-csrf-token'); setOwnerCsrf(''); setAuthState('signed-out'); setData(null);
+  };
   const sample = demo || !data;
   const positions = sample ? samplePositions : (data.positions || []);
   const alerts = sample ? sampleAlerts.filter(a => !a.acknowledged) : (data.alerts || []).filter(a => !a.acknowledged);
@@ -225,10 +257,12 @@ function App() {
 
   const toggleSidebar = () => setSidebarCollapsed(value => { const next = !value; try { localStorage.setItem('trade-guardian-sidebar-collapsed', String(next)); } catch {} return next; });
   const navigate = value => { setTab(value); if(window.innerWidth <= 640){ setSidebarCollapsed(true); try { localStorage.setItem('trade-guardian-sidebar-collapsed', 'true'); } catch {} } };
+  if (authState !== 'authenticated') return <OwnerSignIn state={authState} error={authError} password={ownerPassword} setPassword={setOwnerPassword} busy={ownerBusy} onSubmit={signInOwner}/>;
   return <div className={`app-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Landmark size={19}/></div><div><b>DHAN</b><span>TRADE GUARDIAN</span></div></div>
       <div className="side-label">WORKSPACE</div>
+      <button className={`nav-item ${tab==='dhanAttention'?'selected':''}`} onClick={()=>navigate('dhanAttention')} title="Dhan alerts and attention"><Bell size={17}/><span>Attention</span></button>
       <button className={`nav-item ${tab==='dhanBacktest'?'selected':''}`} onClick={()=>navigate('dhanBacktest')} title="Backtest strategy"><Activity size={17}/><span>Backtest</span></button>
       <button className={`nav-item ${tab==='dhanLive'?'selected':''}`} onClick={()=>navigate('dhanLive')} title="Live trading and monitoring"><Radio size={17}/><span>Live</span></button>
       <button className={`nav-item ${tab==='dhanStats'?'selected':''}`} onClick={()=>navigate('dhanStats')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
@@ -237,13 +271,30 @@ function App() {
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
-      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='dhanLive'?'Live':tab==='dhanStats'?'Statistics':'Backtest'}</b></div></div><div className="top-actions"><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');window.location.reload();}}}><Database size={13}/> Data access</button><div className="avatar">TG</div></div></header>      <div className="content">
+      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='dhanAttention'?'Attention':tab==='dhanLive'?'Live':tab==='dhanStats'?'Statistics':'Backtest'}</b></div></div><div className="top-actions"><div className="avatar">TG</div><button className="table-action" type="button" onClick={signOutOwner}><LockKeyhole size={13}/> Sign out</button></div></header>      <div className="content">
         <DhanApiPage view={tab}/>
         <footer className="footer"><span>DHAN · Trade Guardian</span><span>Strategy, live monitoring and statistics</span><span>Personal risk tool · No guarantee of results</span></footer>
       </div>    </main>
     {editing&&<ProtectionModal position={editing} onClose={()=>setEditing(null)} onSave={saveProtection}/>}
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
   </div>;
+}
+
+function OwnerSignIn({ state, error, password, setPassword, busy, onSubmit }) {
+  const checking = state === 'checking';
+  return <main className="owner-auth-page"><form className="owner-auth-card" onSubmit={onSubmit}>
+    <div className="brand-mark owner-auth-mark"><Landmark size={21}/></div>
+    <div className="eyebrow">PRIVATE DHAN WORKSPACE</div><h1>Trade Guardian</h1>
+    <p>Sign in to load your saved strategy inputs, Dhan account data, and alerts. Your database key stays on the VPS.</p>
+    {checking ? <div className="owner-auth-message">Checking your remembered sign-in…</div> : <>
+      {state === 'unconfigured' && <div className="form-error">Owner sign-in is not configured. Add <code>APP_OWNER_PASSWORD</code> and <code>APP_SESSION_SECRET</code> to the backend environment.</div>}
+      {state === 'error' && <div className="form-error">{error} Check that the API is reachable and supports owner sign-in.</div>}
+      {state === 'signed-out' && <label>Owner password<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password" required autoFocus/></label>}
+      {error && state === 'signed-out' && <div className="form-error">{error}</div>}
+      {state === 'signed-out' && <button className="primary-button" disabled={busy||!password}>{busy?'Signing in…':'Sign in securely'} <LockKeyhole size={15}/></button>}
+      {(state === 'error' || state === 'unconfigured') && <button className="primary-button" type="button" onClick={()=>window.location.reload()}>Check again</button>}
+    </>}
+  </form></main>;
 }
 
 function AlertCard({alert:a,position,onAcknowledge}) {
@@ -294,13 +345,15 @@ function DhanApiPage({ view }) {
   const [accountSnapshot, setAccountSnapshot] = useState(null);
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState('');
+  const [attentionToast, setAttentionToast] = useState('');
+  const seenAttentionRef = useRef(null);
   const [liveKey, setLiveKey] = useState('');
   const [liveConsent, setLiveConsent] = useState(false);
   const [liveBusy, setLiveBusy] = useState(false);
   const refresh = async () => {
     setLoading(true); setError('');
     try {
-      const response = await fetch(`${API}/api/dhan/status`, { cache: 'no-store' });
+      const response = await privateFetch(`${API}/api/dhan/status`, { headers: storageHeaders(), cache: 'no-store' });
       const text = await response.text();
       let body;
       try { body = text ? JSON.parse(text) : {}; }
@@ -313,7 +366,7 @@ function DhanApiPage({ view }) {
   const refreshAccount = async () => {
     setAccountLoading(true); setAccountError('');
     try {
-      const response = await fetch(`${API}/api/dhan/account-snapshot`, { headers: storageHeaders(), cache: 'no-store' });
+      const response = await privateFetch(`${API}/api/dhan/account-snapshot`, { headers: storageHeaders(), cache: 'no-store' });
       const text = await response.text(); let body;
       try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Dhan account poll returned non-JSON HTTP ${response.status}.`); }
       if (!response.ok) throw new Error(body.error || `Dhan account poll failed (HTTP ${response.status}).`);
@@ -357,13 +410,11 @@ function DhanApiPage({ view }) {
       const legacy = cached || JSON.parse(localStorage.getItem(legacyKey) || 'null');
       setLiveForm(restoreDhanForm(liveForm.underlying, liveDay, legacy));
     } catch { setLiveForm(emptyDhanForm(liveForm.underlying, liveDay)); }
-    if (sessionStorage.getItem('trade-guardian-app-data-key')) {
-      fetch(storageInputUrl('dhan-live', liveForm.underlying, liveDay), { headers: storageHeaders() }).then(storageResponse).then(body => {
+    privateFetch(storageInputUrl('dhan-live', liveForm.underlying, liveDay), { headers: storageHeaders() }).then(storageResponse).then(body => {
         if (!active || !body?.input) return;
         const restored = restoreDhanForm(liveForm.underlying, liveDay, body.input);
         localStorage.setItem(key, JSON.stringify(restored)); setLiveForm(restored);
       }).catch(error => active && setInputNotice(`Live inputs are saved in this browser; database sync failed: ${error.message}`)).finally(() => active && setLiveLoadedKey(liveScopeKey));
-    } else setLiveLoadedKey(liveScopeKey);
     return () => { active = false; };
   }, [liveDay, liveForm.underlying]);
   useEffect(() => {
@@ -375,13 +426,11 @@ function DhanApiPage({ view }) {
       const legacy = cached || loadPaperForm(backtestForm.date, backtestForm.underlying);
       setBacktestForm(restoreDhanForm(backtestForm.underlying, backtestForm.date, legacy));
     } catch { setBacktestForm(emptyDhanForm(backtestForm.underlying, backtestForm.date)); }
-    if (sessionStorage.getItem('trade-guardian-app-data-key')) {
-      fetch(storageInputUrl('dhan-paper', backtestForm.underlying, backtestForm.date), { headers: storageHeaders() }).then(storageResponse).then(body => {
+    privateFetch(storageInputUrl('dhan-paper', backtestForm.underlying, backtestForm.date), { headers: storageHeaders() }).then(storageResponse).then(body => {
         if (!active || !body?.input) return;
         const restored = restoreDhanForm(backtestForm.underlying, backtestForm.date, body.input);
         localStorage.setItem(key, JSON.stringify(restored)); setBacktestForm(restored);
       }).catch(error => active && setInputNotice(`Backtest inputs are saved in this browser; database sync failed: ${error.message}`)).finally(() => active && setBacktestLoadedKey(backtestScopeKey));
-    } else setBacktestLoadedKey(backtestScopeKey);
     return () => { active = false; };
   }, [backtestForm.underlying, backtestForm.date]);
   useEffect(() => {
@@ -389,7 +438,6 @@ function DhanApiPage({ view }) {
     const input = { ...liveForm, date: liveDay };
     const key = dhanInputLocalKey('dhan-live', liveForm.underlying, liveDay);
     localStorage.setItem(key, JSON.stringify(input));
-    if (!sessionStorage.getItem('trade-guardian-app-data-key')) { setInputNotice('Live inputs auto-save on this browser. Add Data access to sync them to MongoDB.'); return; }
     const timer = setTimeout(() => storageResponse(saveStoredInput('dhan-live', liveForm.underlying, liveDay, input)).then(() => setInputNotice('Live inputs saved · resets to a fresh date at 12:00 am IST.')).catch(error => setInputNotice(`Live inputs saved in this browser; database sync failed: ${error.message}`)), 400);
     return () => clearTimeout(timer);
   }, [liveForm, liveDay, liveLoadedKey, liveScopeKey]);
@@ -398,7 +446,6 @@ function DhanApiPage({ view }) {
     const input = { ...backtestForm };
     const key = dhanInputLocalKey('dhan-paper', backtestForm.underlying, backtestForm.date);
     localStorage.setItem(key, JSON.stringify(input));
-    if (!sessionStorage.getItem('trade-guardian-app-data-key')) { setInputNotice('Backtest inputs auto-save on this browser. Add Data access to sync them to MongoDB.'); return; }
     const timer = setTimeout(() => storageResponse(saveStoredInput('dhan-paper', backtestForm.underlying, backtestForm.date, input)).then(() => setInputNotice('Backtest inputs saved for this market and date.')).catch(error => setInputNotice(`Backtest inputs saved in this browser; database sync failed: ${error.message}`)), 400);
     return () => clearTimeout(timer);
   }, [backtestForm, backtestLoadedKey, backtestScopeKey]);
@@ -407,7 +454,7 @@ function DhanApiPage({ view }) {
   useEffect(() => {
     let active = true;
     setContractError(''); setContracts([]); setContractSpot(null);
-    fetch(`${API}/api/dhan/contracts?market=${encodeURIComponent(market)}`, { headers: storageHeaders(), cache: 'no-store' }).then(async response => {
+    privateFetch(`${API}/api/dhan/contracts?market=${encodeURIComponent(market)}`, { headers: storageHeaders(), cache: 'no-store' }).then(async response => {
       const text = await response.text(); let body;
       try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Contract lookup returned non-JSON HTTP ${response.status}.`); }
       if (!response.ok) throw new Error(body.error || 'Could not load Dhan contracts.');
@@ -437,7 +484,7 @@ function DhanApiPage({ view }) {
   const runBacktest = async event => {
     event.preventDefault(); setBacktestBusy(true); setError(''); setRun(null);
     try {
-      const response = await fetch(`${API}/api/dhan/strategy/backtest`, { method: 'POST', headers: { 'content-type': 'application/json', ...storageHeaders() }, body: JSON.stringify({ ...form, underlying: market, takeProfit: form.takeProfit || null }) });
+      const response = await privateFetch(`${API}/api/dhan/strategy/backtest`, { method: 'POST', headers: { 'content-type': 'application/json', ...storageHeaders() }, body: JSON.stringify({ ...form, underlying: market, takeProfit: form.takeProfit || null }) });
       const text = await response.text(); let body;
       try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Backtest returned non-JSON HTTP ${response.status}. Check the API host and backend deployment.`); }
       if (!response.ok) throw new Error(body.error || 'Dhan-strategy backtest failed.');
@@ -450,7 +497,7 @@ function DhanApiPage({ view }) {
   const liveAction = async action => {
     setLiveBusy(true); setError('');
     try {
-      const response = await fetch(`${API}/api/dhan/live-plan/${action}`, { method: 'POST', headers: { ...storageHeaders(), 'X-Dhan-Live-Order-Key': liveKey.trim() }, ...(action === 'arm' ? { body: JSON.stringify({ ...form, underlying: market, expiry: selectedLiveContract?.expiry || form.expiry, strike: selectedLiveContract?.strike ?? form.strike, lotSize: selectedLiveContract?.lotSize ?? form.lotSize, takeProfit: form.takeProfit }) } : {}) });
+      const response = await privateFetch(`${API}/api/dhan/live-plan/${action}`, { method: 'POST', headers: { ...storageHeaders(), 'X-Dhan-Live-Order-Key': liveKey.trim() }, ...(action === 'arm' ? { body: JSON.stringify({ ...form, underlying: market, expiry: selectedLiveContract?.expiry || form.expiry, strike: selectedLiveContract?.strike ?? form.strike, lotSize: selectedLiveContract?.lotSize ?? form.lotSize, takeProfit: form.takeProfit }) } : {}) });
       const text = await response.text(); let body;
       try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Dhan live-plan returned non-JSON HTTP ${response.status}.`); }
       if (!response.ok) throw new Error(body.error || `Could not ${action} the Dhan plan.`);
@@ -470,7 +517,23 @@ function DhanApiPage({ view }) {
   };
   const dhanPositions = accountRows(accountSnapshot?.positions, ['positions', 'positionList']);
   const dhanOrders = accountRows(accountSnapshot?.orders, ['orders', 'orderList']);
+  const openDhanPositions = dhanPositions.filter(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0);
+  const attentionAlerts = [
+    ...(status?.livePlan?.paused ? [{ id: 'plan-paused', severity: 'critical', title: 'Live strategy paused', detail: status.livePlan.message || 'The Dhan live plan is paused and needs reconciliation.' }] : []),
+    ...dhanOrders.filter(order=>/REJECT|FAILED|ERROR/.test(String(order.orderStatus||order.order_status||order.status||'').toUpperCase())).map(order=>({ id:`order-${order.orderId||order.order_id||order.createTime}`, severity:'critical', title:'Dhan order needs attention', detail:`${order.tradingSymbol||order.trading_symbol||order.symbol||order.securityId||'Order'} · ${order.orderStatus||order.order_status||order.status}${order.errorMessage||order.message?` · ${order.errorMessage||order.message}`:''}` })),
+    ...openDhanPositions.filter(position=>Number(position.unrealizedProfit??position.unrealized_pnl??0)<0).map(position=>({ id:`position-${position.securityId||position.tradingSymbol||position.symbol}`, severity:'warning', title:'Open position is showing a loss', detail:`${position.tradingSymbol||position.trading_symbol||position.symbol||position.securityId||'Dhan position'} · unrealized P&L ₹${Number(position.unrealizedProfit??position.unrealized_pnl??0).toLocaleString('en-IN')}` })),
+    ...openDhanPositions.map(position=>({ id:`open-${position.securityId||position.tradingSymbol||position.symbol}`, severity:'info', title:'Open Dhan position', detail:`${position.tradingSymbol||position.trading_symbol||position.symbol||position.securityId||'Position'} · net quantity ${position.netQty??position.net_qty??position.netQuantity}` }))
+  ];
+  useEffect(()=>{
+    if(!accountSnapshot)return;
+    const current=attentionAlerts.map(alert=>alert.id).join('|');
+    if(seenAttentionRef.current===null){seenAttentionRef.current=current;return;}
+    const newAlert=attentionAlerts.find(alert=>!seenAttentionRef.current.split('|').includes(alert.id));
+    seenAttentionRef.current=current;
+    if(newAlert){setAttentionToast(`${newAlert.title}: ${newAlert.detail}`);const timer=setTimeout(()=>setAttentionToast(''),9000);return()=>clearTimeout(timer);}
+  },[accountSnapshot, status?.livePlan, attentionAlerts.map(alert=>alert.id).join('|')]);
   return <div className="paper-layout">
+    {attentionToast&&<div className="catalog-missing attention-toast"><Bell size={15}/>{attentionToast}</div>}
     {view !== 'dhanStats' && <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrdersEnabled?'active':'needs-setup'}`}>{connected?(status?.liveOrdersEnabled?'LIVE GATES ON':'LIVE LOCKED'):'SETUP'}</span></div>
       <p className="paper-intro">Dhan is the active broker for account polling and live strategy execution. Broker credentials remain on the backend.</p>
@@ -488,14 +551,22 @@ function DhanApiPage({ view }) {
       {inputNotice&&<div className="catalog-status">{inputNotice}</div>}
       <button className="table-action paper-reset-button" type="button" onClick={refresh} disabled={loading}>{loading?'Checking…':'Check Dhan connection'}</button>
     </section>}
-    {(view === 'dhanLive' || view === 'dhanStats') && <section className="panel">
-      <div className="panel-heading"><div><div className="eyebrow">DHAN ACCOUNT · AUTO-POLL</div><h2>Positions and order activity</h2></div><span className="quiet-label">{accountSnapshot?.polledAt?`Updated ${time(accountSnapshot.polledAt)}`:accountLoading?'Polling…':'Waiting for data key'}</span></div>
+    {(view === 'dhanLive' || view === 'dhanStats' || view === 'dhanAttention') && <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">DHAN ACCOUNT · AUTO-POLL</div><h2>Positions and order activity</h2></div><span className="quiet-label">{accountSnapshot?.polledAt?`Updated ${time(accountSnapshot.polledAt)}`:accountLoading?'Polling…':'Waiting for Dhan data'}</span></div>
       <p className="paper-intro">Orders, positions and Super Orders refresh from Dhan every 15 seconds while this app is open.</p>
       {accountError&&<div className="form-error">{accountError}</div>}
       <button className="table-action paper-reset-button" type="button" onClick={refreshAccount} disabled={accountLoading}>{accountLoading?'Refreshing Dhan account…':'Refresh Dhan account now'}</button>
       <div className="paper-summary"><div><span>OPEN POSITIONS</span><b>{dhanPositions.filter(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0).length}</b></div><div><span>ORDERS RETURNED</span><b>{dhanOrders.length}</b></div><div><span>SUPER ORDERS</span><b>{accountRows(accountSnapshot?.superOrders,['superOrders','orders']).length}</b></div><div><span>LAST Dhan POLL</span><b>{accountSnapshot?.polledAt?time(accountSnapshot.polledAt):'—'}</b></div></div>
       <div className="paper-events">{dhanPositions.filter(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0).map((position,index)=><div className="paper-event" key={`position-${position.securityId||position.tradingSymbol||index}`}><time>POSITION</time><b>{position.tradingSymbol||position.trading_symbol||position.symbol||position.securityId||'Dhan contract'}</b><span>Net qty {position.netQty??position.net_qty??position.netQuantity??'—'} · avg ₹{position.costPrice??position.buyAvg??position.averagePrice??'—'} · P&amp;L ₹{position.unrealizedProfit??position.unrealized_pnl??'—'}</span></div>)}{!dhanPositions.some(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0)&&accountSnapshot&&!accountError&&<div className="empty"><b>No open Dhan positions</b><span>Open broker positions will appear here on the next poll.</span></div>}</div>
       <div className="paper-events">{dhanOrders.slice(0,12).map((order,index)=><div className="paper-event" key={`order-${order.orderId||order.order_id||index}`}><time>{order.createTime||order.create_time?time(order.createTime||order.create_time):'ORDER'}</time><b>{String(order.orderStatus||order.order_status||order.status||'UNKNOWN').replaceAll('_',' ')}</b><span>{order.tradingSymbol||order.trading_symbol||order.symbol||order.securityId||'Dhan contract'} · {order.transactionType||order.transaction_type||order.side||'—'} · filled {order.filledQty??order.filled_qty??'0'}/{order.quantity??order.qty??'—'}</span></div>)}{!dhanOrders.length&&accountSnapshot&&!accountError&&<div className="empty"><b>No Dhan orders returned</b><span>Orders will appear here after Dhan reports them.</span></div>}</div>
+    </section>}
+    {view === 'dhanAttention' && <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">DHAN NOTIFICATIONS · LIVE POLL</div><h2>Attention and broker alerts</h2></div><span className="quiet-label"><span className="tiny-dot"/> {accountSnapshot?'Monitoring Dhan':'Connecting to Dhan'}</span></div>
+      <p className="paper-intro">Checks Dhan order status, positions, Super Orders, and the active strategy plan. The browser polls while this page is open; keep the Live page or Attention page open to see updates.</p>
+      {!accountSnapshot&&!accountError&&<div className="catalog-status">Loading Dhan broker activity…</div>}
+      {accountError&&<div className="form-error">Dhan notifications are temporarily unavailable: {accountError}</div>}
+      {attentionAlerts.length>0?<div className="paper-events">{attentionAlerts.map(alert=><div className={`paper-event attention-event ${alert.severity}`} key={alert.id}><time>{alert.severity==='critical'?'URGENT':alert.severity==='warning'?'RISK':'DHAN'}</time><b>{alert.title}</b><span>{alert.detail}</span></div>)}</div>:accountSnapshot&&!accountError?<div className="empty"><div className="empty-icon"><ShieldCheck size={19}/></div><b>No broker alerts right now</b><span>Order failures, live-plan pauses, and open-position losses will appear here when Dhan reports them.</span></div>:null}
+      <div className="paper-disclaimer"><ShieldCheck size={15}/> Alerts reflect fields available in Dhan’s API response. This page cannot guarantee real-time delivery; verify urgent order and protection status in Dhan.</div>
     </section>}
     {view === 'dhanBacktest' && <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">IMPLEMENTATION STATUS</div><h2>Strategy and protection</h2></div><ShieldCheck size={17}/></div>
@@ -575,7 +646,7 @@ function DhanStatistics({ accountSnapshot, accountError }) {
   const load = async () => {
     setBusy(true); setError('');
     try {
-      const response = await fetch(`${API}/api/dhan/trade-history/${range.from}/${range.to}/${page}`, { headers: storageHeaders(), cache: 'no-store' });
+      const response = await privateFetch(`${API}/api/dhan/trade-history/${range.from}/${range.to}/${page}`, { headers: storageHeaders(), cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `Dhan trade history failed (HTTP ${response.status}).`);
       setTrades(Array.isArray(body.trades) ? body.trades : []);
@@ -617,7 +688,7 @@ function DhanStatistics({ accountSnapshot, accountError }) {
     <div className="panel-heading"><div><div className="eyebrow">DHAN ACCOUNT ANALYTICS</div><h2>Trading statistics</h2></div><span className="quiet-label">{busy?'Loading…':`${trades.length} fills · page ${page + 1}`}</span></div>
     <p className="paper-intro">Trade fills and current position P&amp;L are read from Dhan. P&amp;L shown here is broker reported; it is not inferred from individual fills.</p>
     <div className="paper-fields"><label>Period<select value={period} onChange={event=>{setPage(0);setPeriod(event.target.value);}}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year">Year</option></select></label><label>Anchor date<input type="date" max={todayIST()} value={anchor} onChange={event=>{setPage(0);setAnchor(event.target.value||todayIST());}}/></label></div>
-    {error&&<div className="form-error">{error}{/APP_DATA_KEY|database access key/i.test(error)&&' Use Data access in the top bar to enter the database key.'}</div>}
+    {error&&<div className="form-error">{error}</div>}
     {accountError&&<div className="form-error">Dhan account snapshot: {accountError}</div>}
     <div className="paper-summary"><div><span>TRADE FILLS · PAGE</span><b>{trades.length}</b></div><div><span>BUY / SELL FILLS</span><b>{buyCount} / {sellCount}</b></div><div><span>UNITS TRADED</span><b>{filledQty.toLocaleString('en-IN')}</b></div><div><span>TURNOVER</span><b>{money(turnover)}</b></div><div><span>FIFO GROSS P&amp;L</span><b>{money(fifoPnl)}</b></div><div><span>WIN RATE · MATCHED</span><b>{winRate==null?'—':`${winRate.toFixed(1)}%`}</b></div><div><span>PROFIT FACTOR</span><b>{profitFactor==null?'—':Number.isFinite(profitFactor)?profitFactor.toFixed(2):'∞'}</b></div><div><span>OPEN P&amp;L · BROKER</span><b>{money(openPnl)}</b></div><div><span>REALIZED P&amp;L · BROKER</span><b>{money(realizedPnl)}</b></div></div>
     {matches.length>0&&<section className="panel nifty-chart-panel"><div className="panel-heading"><div><div className="eyebrow">MATCHED FILLS · FIFO ESTIMATE</div><h2>Realized P&amp;L per matched fill</h2></div><span className="quiet-label">{matches.length} matches · page {page+1}</span></div><div className="nifty-chart-wrap"><svg className="nifty-pnl-chart" viewBox="0 0 900 220" role="img" aria-label="Dhan estimated realized profit and loss chart"><line x1="0" x2="900" y1="140" y2="140" className="nifty-chart-zero"/>{matches.map((match,index)=>{const max=Math.max(1,...matches.map(item=>Math.abs(item.pnl)));const step=900/matches.length;const width=Math.max(2,Math.min(28,step*.62));const height=Math.max(2,Math.abs(match.pnl)/max*90);const x=index*step+(step-width)/2;const y=match.pnl>=0?140-height:140;return <g key={`${match.symbol}-${index}`}><title>{`${match.symbol} · ${match.quantity} units · ${money(match.pnl)}`}</title><rect x={x} y={y} width={width} height={height} rx="2" className={match.pnl>=0?'nifty-chart-positive':'nifty-chart-negative'}/>{(matches.length<=14||index===0||index===matches.length-1)&&<text x={index*step+step/2} y="198" textAnchor="middle" className="nifty-chart-label">{match.symbol.slice(0,8)}</text>}</g>;})}</svg></div><div className="nifty-pnl-note">FIFO estimate uses matched BUY and SELL fills in this page. It excludes brokerage, taxes and any entry fills on a previous page/date.</div></section>}
