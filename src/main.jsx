@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Coins, Database, Eye, Gauge, Home, Landmark, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Clock3, Coins, Database, Eye, Gauge, Home, Landmark, LockKeyhole, PanelLeftClose, PanelLeftOpen, Pause, Pencil, Play, Radio, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Volume2, VolumeX, Waves } from 'lucide-react';
 import './styles.css';
 import './paper.css';
 import './paperArchive.css';
@@ -358,6 +358,9 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   const [run, setRun] = useState(null);
   const [liveKey, setLiveKey] = useState('');
   const [consent, setConsent] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [inputSaveState, setInputSaveState] = useState('loading');
+  const [hasUserChanges, setHasUserChanges] = useState(false);
   useEffect(() => {
     if (!contractRetryAfter) return undefined;
     const timer = setTimeout(() => setContractRetryAfter(value => Math.max(0, value - 1)), 1000);
@@ -369,22 +372,29 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   useEffect(() => {
     let active = true;
     setLoaded(false);
+    setInputSaveState('loading');
+    setHasUserChanges(false);
     const cached = localStorage.getItem(storageKey) || (live ? localStorage.getItem(market === 'GOLDM' ? `${liveGoldmInputPrefix}${date}` : `${liveNiftyInputPrefix}${date}`) : null);
     try { setForm(restoreDhanForm(market, date, cached ? JSON.parse(cached) : live ? null : loadPaperForm(date, market))); }
     catch { setForm(emptyDhanForm(market, date)); }
     privateFetch(storageInputUrl(scope, market, date), { headers: storageHeaders() }).then(storageResponse).then(body => {
-      if (!active || !body?.input) return;
-      const restored = restoreDhanForm(market, date, body.input);
-      localStorage.setItem(storageKey, JSON.stringify(restored)); setForm(restored);
-    }).catch(() => {}).finally(() => active && setLoaded(true));
+      if (!active) return;
+      if (body?.input) {
+        const restored = restoreDhanForm(market, date, body.input);
+        localStorage.setItem(storageKey, JSON.stringify(restored)); setForm(restored);
+      }
+      setInputSaveState(body?.input ? 'saved' : 'ready');
+    }).catch(error => { if (active) setInputSaveState(`error:${error.message}`); }).finally(() => active && setLoaded(true));
     return () => { active = false; };
   }, [scope, market, date]);
   useEffect(() => {
-    if (!loaded) return undefined;
+    if (!loaded || (inputSaveState.startsWith('error:') && !hasUserChanges)) return undefined;
     localStorage.setItem(storageKey, JSON.stringify(form));
-    const timer = setTimeout(() => saveStoredInput(scope, market, date, form).catch(() => {}), 350);
+    if (!hasStrategyInputs(form) && !hasUserChanges) return undefined;
+    setInputSaveState('saving');
+    const timer = setTimeout(() => storageResponse(saveStoredInput(scope, market, date, form)).then(() => setInputSaveState('saved')).catch(error => setInputSaveState(`error:${error.message}`)), 350);
     return () => clearTimeout(timer);
-  }, [form, loaded, storageKey, scope, market, date]);
+  }, [form, loaded, storageKey, scope, market, date, hasUserChanges]);
   useEffect(() => {
     let active = true;
     setContractError(''); setContracts([]); setExpiries([]); setSpot(null);
@@ -431,8 +441,8 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   const selected = visible.find(item => item.expiry === form.expiry && Number(item.strike) === Number(form.strike));
   const plan = status?.livePlans?.[market] || (status?.livePlan?.plan?.underlying === market ? status.livePlan : null) || { armed: false, state: 'DISARMED', history: [] };
   const strategyHistory = (plan?.history || []).filter(item => !String(item.state || '').startsWith('API_'));
-  const setField = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const setTarget = (index, value) => setForm(old => { const targets = [...old.targets]; targets[index] = value; return { ...old, targets }; });
+  const setField = (key, value) => { setHasUserChanges(true); setForm(old => ({ ...old, [key]: value })); };
+  const setTarget = (index, value) => { setHasUserChanges(true); setForm(old => { const targets = [...old.targets]; targets[index] = value; return { ...old, targets }; }); };
   const runBacktest = async event => {
     event.preventDefault(); setBusy(true); setError(''); setRun(null);
     try {
@@ -446,17 +456,32 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   const planAction = async action => {
     setBusy(true); setError('');
     try {
+      if (action === 'arm') {
+        setInputSaveState('saving');
+        await storageResponse(saveStoredInput(scope, market, date, form));
+        setInputSaveState('saved');
+      }
       const response = await privateFetch(`${API}/api/dhan/live-plan/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', ...storageHeaders(), 'X-Dhan-Live-Order-Key': liveKey.trim() }, body: JSON.stringify(action === 'arm' ? { ...form, underlying: market, expiry: selected?.expiry || form.expiry, strike: selected?.strike ?? form.strike, lotSize: selected?.lotSize ?? form.lotSize, takeProfit: form.takeProfit } : { underlying: market }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `Could not ${action} Dhan plan (HTTP ${response.status}).`);
-      setLiveKey(''); setConsent(false); onRefresh();
-    } catch (error) { setError(error.message); }
+      setLiveKey(''); setConsent(false); await onRefresh();
+      return true;
+    } catch (error) { setError(error.message); return false; }
     finally { setBusy(false); }
+  };
+  const beginEdit = async () => {
+    if (!liveKey.trim()) { setError('Enter the Dhan live arm key to disarm this market before editing its strategy.'); return; }
+    const disarmed = await planAction('disarm');
+    if (disarmed) setEditDialogOpen(true);
+  };
+  const rearmEditedPlan = async () => {
+    const armed = await planAction('arm');
+    if (armed) setEditDialogOpen(false);
   };
   const changeContract = value => {
     const [expiry, strike] = value.split('|');
     const pair = visible.find(item => item.expiry === expiry && Number(item.strike) === Number(strike));
-    if (pair) setForm(old => ({ ...old, expiry, strike: String(pair.strike), lotSize: String(pair.lotSize || old.lotSize) }));
+    if (pair) { setHasUserChanges(true); setForm(old => ({ ...old, expiry, strike: String(pair.strike), lotSize: String(pair.lotSize || old.lotSize) })); }
   };
   const offsetLabel = pair => {
     const strikes = [...new Set(contracts.filter(item => item.expiry === pair.expiry).map(item => Number(item.strike)))].sort((a,b)=>a-b);
@@ -466,17 +491,25 @@ function DhanInstrumentPanel({ view, market, status, liveDay, onRefresh }) {
   return <section className="panel dhan-instrument-card">
     <div className="panel-heading"><div><div className="eyebrow">{live ? 'LIVE STRATEGY' : 'HISTORICAL REPLAY'} · {market}</div><h2>{market === 'GOLDM' ? 'GOLDM · Gold Mini' : 'NIFTY'} {live ? 'live' : 'backtest'}</h2></div><span className={`engine-state ${plan?.armed ? 'active' : 'needs-setup'}`}>{live ? (plan?.armed ? (plan.plan?.paused ? 'PAUSED' : 'ARMED') : 'READY') : 'SIMULATION'}</span></div>
     {contractError && <div className="form-error">{contractError}{/rate.limit|too many requests/i.test(contractError)&&<button className="table-action" type="button" disabled={contractRetryAfter>0} onClick={()=>setContractRetry(value=>value+1)}>{contractRetryAfter?`Retry in ${contractRetryAfter}s`:'Retry contract lookup'}</button>}</div>}{error && <div className="form-error">{error}</div>}
-    {live && plan?.armed ? <><div className="paper-summary"><div><span>CONTRACT</span><b>{plan.plan?.expiry} · {plan.plan?.strike}</b></div><div><span>STATE</span><b>{plan.state}</b></div><div><span>LOTS</span><b>{plan.plan?.lots} × {plan.plan?.lotSize}</b></div><div><span>TP / SL</span><b>{plan.plan?.takeProfit} / {plan.plan?.currentStop || 'Waiting'}</b></div><div><span>SUPER ORDER</span><b>{plan.plan?.activeOrderId || 'Waiting for strategy signal'}</b></div></div><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="Enter key to manage this plan"/></label><div className="dhan-manage-actions">{plan.plan?.paused && <button className="table-action" type="button" disabled={!liveKey||busy||!status?.liveOrdersEnabled} onClick={()=>planAction('resume')}>Resume after reconciliation</button>}<button className="table-action" type="button" disabled={!liveKey||busy} onClick={()=>planAction('disarm')}>Disarm plan</button></div></> : <form onSubmit={live ? event => event.preventDefault() : runBacktest}>
+    {live && plan?.armed ? <><div className="paper-summary"><div><span>CONTRACT</span><b>{plan.plan?.expiry} · {plan.plan?.strike}</b></div><div><span>STATE</span><b>{plan.state}</b></div><div><span>LOTS</span><b>{plan.plan?.lots} × {plan.plan?.lotSize}</b></div><div><span>TP / SL</span><b>{plan.plan?.takeProfit} / {plan.plan?.currentStop || 'Waiting'}</b></div><div><span>SUPER ORDER</span><b>{plan.plan?.activeOrderId || 'Waiting for strategy signal'}</b></div></div><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="Enter key to manage this plan"/></label><div className="dhan-manage-actions">{plan.plan?.paused && <button className="table-action" type="button" disabled={!liveKey||busy||!status?.liveOrdersEnabled} onClick={()=>planAction('resume')}>Resume after reconciliation</button>}<button className="table-action edit-plan-button" type="button" disabled={!liveKey||busy||!loaded} title="Safely disarm this plan, then edit its inputs" aria-label={`Edit ${market} strategy inputs`} onClick={beginEdit}><Pencil size={13}/> Edit inputs</button><button className="table-action" type="button" disabled={!liveKey||busy} onClick={()=>planAction('disarm')}>Disarm plan</button></div></> : <form onSubmit={live ? event => event.preventDefault() : runBacktest}>
       <div className="paper-fields">{!live && <label>Backtest date<input type="date" value={form.date} onChange={e=>{setRun(null);setField('date',e.target.value);}} required/></label>}
-        {live ? <label>Expiry · strike<select value={selected?`${selected.expiry}|${selected.strike}`:''} onChange={e=>changeContract(e.target.value)} required><option value="">{contractError?'Contracts unavailable':'Select nearby Dhan contract'}</option>{visible.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select><small>{spot?`Showing two strikes each side of ATM · quote ₹${spot.toLocaleString('en-IN')}`:'Loading underlying quote and strikes…'}</small></label> : <><label>Option expiry<select value={form.expiry} onChange={e=>{const expiry=e.target.value;const strike=nearestStrike(contracts,expiry,spot);const pair=contracts.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));setForm(old=>({...old,expiry,strike:strike==null?'':String(strike),lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select expiry</option>{expiries.map(item=><option key={item} value={item}>{item}</option>)}</select></label><label>Strike<select value={form.strike} onChange={e=>{const pair=visible.find(item=>Number(item.strike)===Number(e.target.value));setForm(old=>({...old,strike:e.target.value,lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select strike</option>{visible.map(pair=><option key={pair.strike} value={pair.strike}>{Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select></label></>}
+        {live ? <label>Expiry · strike<select value={selected?`${selected.expiry}|${selected.strike}`:''} onChange={e=>changeContract(e.target.value)} required><option value="">{contractError?'Contracts unavailable':'Select nearby Dhan contract'}</option>{visible.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select><small>{spot?`Showing two strikes each side of ATM · quote ₹${spot.toLocaleString('en-IN')}`:'Loading underlying quote and strikes…'}</small></label> : <><label>Option expiry<select value={form.expiry} onChange={e=>{const expiry=e.target.value;const strike=nearestStrike(contracts,expiry,spot);const pair=contracts.find(item=>item.expiry===expiry&&Number(item.strike)===Number(strike));setHasUserChanges(true);setForm(old=>({...old,expiry,strike:strike==null?'':String(strike),lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select expiry</option>{expiries.map(item=><option key={item} value={item}>{item}</option>)}</select></label><label>Strike<select value={form.strike} onChange={e=>{const pair=visible.find(item=>Number(item.strike)===Number(e.target.value));setHasUserChanges(true);setForm(old=>({...old,strike:e.target.value,lotSize:pair?.lotSize?String(pair.lotSize):old.lotSize}));}} required><option value="">Select strike</option>{visible.map(pair=><option key={pair.strike} value={pair.strike}>{Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select></label></>}
         <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={e=>setField('lots',e.target.value)} required/></label><label>Units per lot<input type="number" min="1" step="1" value={live?selected?.lotSize??form.lotSize:form.lotSize} onChange={e=>setField('lotSize',e.target.value)} readOnly={live} required={!live}/></label><label>High premium<input type="number" min="0" step="0.05" value={form.high} onChange={e=>setField('high',e.target.value)} required/></label><label>Low premium<input type="number" min="0" step="0.05" value={form.low} onChange={e=>setField('low',e.target.value)} required/></label>
         {form.targets.map((target,index)=><label key={index}>T{index+1}{index===6?' (optional)':''}<input type="number" min="0" step="0.05" value={target} onChange={e=>setTarget(index,e.target.value)} required={index<6}/></label>)}<label>Separate fixed TP premium<input type="number" min="0" step="0.05" value={form.takeProfit} onChange={e=>setField('takeProfit',e.target.value)} required={live} placeholder={live?'Required to arm':'Optional'}/></label>
       </div>
+      {live&&<InputSaveStatus state={inputSaveState}/>}
       {live ? <><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="DHAN_LIVE_ARM_KEY from VPS"/></label><label className="consent-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I authorize live orders and management for {market} today.</label><button className="primary-button" type="button" disabled={!status?.connected||!status?.liveOrdersEnabled||!liveKey||!consent||!selected||busy||Boolean(plan?.armed)} onClick={()=>planAction('arm')}>{busy?'Checking Dhan…':`Arm ${market} live plan`} <ShieldCheck size={15}/></button></> : <button className="primary-button" disabled={busy||!form.expiry||!form.strike}>{busy?'Running replay…':`Run ${market} backtest`} <Activity size={15}/></button>}
       {!live&&run&&<div className="paper-result-panel"><div className="paper-summary"><div><span>RESULT</span><b>{run.run?.status}</b></div><div><span>GROSS P&amp;L</span><b>{money(run.run?.grossPnl||0)}</b></div><div><span>CONTRACT</span><b>{run.contract?.ce?.symbol} / {run.contract?.pe?.symbol}</b></div><div><span>DATA</span><b>{run.dataSource}</b></div></div><div className="paper-events">{(run.run?.events||[]).slice(-12).map((item,index)=><div className="paper-event" key={`${item.type}-${item.timestamp}-${index}`}><time>{item.timestamp?time(item.timestamp):'—'}</time><b>{item.type}</b><span>{item.message}</span></div>)}</div></div>}
     </form>}
     {live && <section className="dhan-plan-timeline"><div className="panel-heading"><div><div className="eyebrow">LIVE ORDER TIMELINE · {market}</div><h3>{plan?.armed ? plan.message : 'Plan is not armed'}</h3></div><span className="quiet-label">{strategyHistory.length} events</span></div><div className="paper-events">{strategyHistory.slice(0,20).map((item,index)=><div className="paper-event" key={`${item.at||index}-${item.state}`}><time>{item.at?new Date(item.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</time><b>{String(item.state||'').replaceAll('_',' ')}</b><span>{item.message}</span></div>)}{!strategyHistory.length&&<div className="empty"><b>No strategy events yet</b><span>Plan arming, signal, order, risk, protection, and exit updates for this market will appear here.</span></div>}</div></section>}
+    {live && editDialogOpen && <div className="modal-backdrop" onMouseDown={event=>{if(!busy&&event.target===event.currentTarget)setEditDialogOpen(false);}}><form className="modal strategy-edit-modal" role="dialog" aria-modal="true" aria-labelledby={`edit-plan-title-${market}`} onSubmit={event=>event.preventDefault()}><button type="button" className="modal-close" aria-label="Close edit dialog" disabled={busy} onClick={()=>setEditDialogOpen(false)}>×</button><div className="eyebrow">EDIT DISARMED STRATEGY · {market}</div><h2 id={`edit-plan-title-${market}`}>Update live inputs</h2><p>The plan was safely disarmed after broker reconciliation. Edit the saved inputs below, then arm the updated plan. If Dhan reports an open position or active order, editing is blocked until it is reconciled.</p><div className="paper-fields"><label>Expiry · strike<select value={selected?`${selected.expiry}|${selected.strike}`:''} onChange={event=>changeContract(event.target.value)} required><option value="">Select nearby Dhan contract</option>{visible.map(pair=><option key={`${pair.expiry}|${pair.strike}`} value={`${pair.expiry}|${pair.strike}`}>{pair.expiry} · {Number(pair.strike).toLocaleString('en-IN')} · {offsetLabel(pair)}</option>)}</select></label><label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={event=>setField('lots',event.target.value)} required/></label><label>Units per lot<input type="number" value={selected?.lotSize??form.lotSize} readOnly/></label><label>High premium<input type="number" min="0" step="0.05" value={form.high} onChange={event=>setField('high',event.target.value)} required/></label><label>Low premium<input type="number" min="0" step="0.05" value={form.low} onChange={event=>setField('low',event.target.value)} required/></label>{form.targets.map((target,index)=><label key={index}>T{index+1}{index===6?' (optional)':''}<input type="number" min="0" step="0.05" value={target} onChange={event=>setTarget(index,event.target.value)} required={index<6}/></label>)}<label>Separate fixed TP premium<input type="number" min="0" step="0.05" value={form.takeProfit} onChange={event=>setField('takeProfit',event.target.value)} required placeholder="Required to arm"/></label></div><InputSaveStatus state={inputSaveState}/><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={event=>setLiveKey(event.target.value)} placeholder="Enter Dhan live arm key" required/></label><label className="consent-row"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/> I authorize the updated {market} live plan to place and manage orders today.</label>{error&&<div className="form-error">{error}</div>}<div className="edit-plan-actions"><button className="table-action" type="button" disabled={busy} onClick={()=>setEditDialogOpen(false)}>Cancel</button><button className="primary-button" type="button" disabled={!status?.connected||!status?.liveOrdersEnabled||!liveKey||!consent||!selected||busy} onClick={rearmEditedPlan}>{busy?'Checking Dhan…':`Arm updated ${market} plan`} <ShieldCheck size={15}/></button></div></form></div>}
   </section>;
+}
+
+function InputSaveStatus({ state }) {
+  const failed = state.startsWith('error:');
+  const text = failed ? `Database save failed: ${state.slice(6)}` : state === 'saving' ? 'Saving inputs to your database…' : state === 'loading' ? 'Loading saved inputs…' : state === 'saved' ? 'Saved to your database · automatically clears at midnight IST.' : 'Changes will save to your database and clear at midnight IST.';
+  return <div className={`input-save-status ${failed?'error':''}`} role="status" aria-live="polite"><Database size={13}/><span>{text}</span></div>;
 }
 
 function DhanMarketActivity({ market, accountSnapshot, accountError, accountLoading, onRefresh }) {

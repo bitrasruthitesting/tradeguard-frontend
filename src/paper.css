@@ -34,5 +34,17 @@
 .consent-row{display:flex;align-items:flex-start;gap:8px;margin:11px 0;color:#aab7ba;font:400 10px/1.5 'DM Sans',sans-serif}
 .consent-row input{flex:none;width:13px;height:13px;margin:1px 0 0;accent-color:#75dcb7}
 @media(max-width:520px){.live-key-label{grid-template-columns:1fr;gap:5px}.dhan-manage-actions .table-action{flex-basis:100%}}
+.edit-plan-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.strategy-edit-modal{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;padding:clamp(16px,3vw,26px)}
+.strategy-edit-modal .paper-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.strategy-edit-modal .paper-fields label{min-width:0}
+.strategy-edit-modal .paper-fields input,.strategy-edit-modal .paper-fields select{width:100%;min-width:0}
+.strategy-edit-modal .modal-close{position:sticky;float:right;top:0;right:0;z-index:1;background:#10202a;border-radius:5px}
+.edit-plan-actions{display:grid;grid-template-columns:minmax(110px,.6fr) minmax(0,1.4fr);gap:9px;margin-top:16px}
+.edit-plan-actions .table-action,.edit-plan-actions .primary-button{min-height:38px}
+.input-save-status{display:flex;align-items:flex-start;gap:7px;margin:11px 0;padding:9px 10px;border:1px solid #25473d;border-radius:6px;background:#0e211c;color:#85d9b5;font:500 9px/1.45 'DM Sans',sans-serif}
+.input-save-status svg{flex:none;margin-top:1px}
+.input-save-status.error{border-color:#59383a;background:#241a1c;color:#edaaa1}
+@media(max-width:560px){.strategy-edit-modal{padding:16px}.strategy-edit-modal .paper-fields{grid-template-columns:minmax(0,1fr);gap:10px}.edit-plan-actions{grid-template-columns:1fr}.strategy-edit-modal .live-key-label{grid-template-columns:1fr}.strategy-edit-modal>p{margin-right:16px}}
 
 .paper-layout>.live-timeline{grid-column:1/-1;margin-top:0}
