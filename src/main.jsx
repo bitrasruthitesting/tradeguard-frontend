@@ -148,12 +148,7 @@ const demoAlerts = [
 function App() {
   const [data, setData] = useState(null);
   const [engines, setEngines] = useState([]);
-  const [tab, setTab] = useState(() => {
-    try {
-      const saved = localStorage.getItem('trade-guardian-current-page');
-      return ['alerts', 'positions', 'orders', 'niftyTrades', 'paper', 'niftyLive', 'goldmLive', 'dhan', 'engines'].includes(saved) ? saved : 'alerts';
-    } catch { return 'alerts'; }
-  });
+  const [tab, setTab] = useState('dhan');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { if (window.innerWidth <= 640) return true; const saved = localStorage.getItem('trade-guardian-sidebar-collapsed'); return saved == null ? window.innerWidth <= 780 : saved === 'true'; }
     catch { return window.innerWidth <= 780; }
@@ -168,41 +163,13 @@ function App() {
   const [now, setNow] = useState(Date.now());
   const [demo, setDemo] = useState(false);
   const [readPause, setReadPause] = useState({ manualPaused: false, cooldownActive: false, cooldownUntil: 0, retryAfterSeconds: 0, endpoints: [] });
-  useEffect(() => { try { localStorage.setItem('trade-guardian-current-page', tab); } catch {} }, [tab]);
+  useEffect(() => { try { localStorage.setItem('trade-guardian-current-page', 'dhan'); } catch {} }, []);
   const loadRef = useRef(null);
   const seenAlertIdsRef = useRef(null);
   const alertToastTimerRef = useRef(null);
   useEffect(() => {
-    let mounted = true;
-    let timer;
-    const load = async () => {
-      clearTimeout(timer);
-      let nextDelay = 15000;
-      try {
-        const health = await fetch(`${API}/api/health`).then(r => r.json());
-        const backendPause = health.readPause || { manualPaused: false, cooldownActive: false, cooldownUntil: 0, endpoints: [] };
-        if (mounted) setReadPause(backendPause);
-        if (backendPause.cooldownUntil > Date.now()) {
-          nextDelay = Math.max(500, backendPause.cooldownUntil - Date.now() + 300);
-          return;
-        }
-        if (backendPause.manualPaused) {
-          nextDelay = 5000;
-          return;
-        }
-        const [d, e] = await Promise.all([fetch(`${API}/api/dashboard`).then(r => r.json()), fetch(`${API}/api/engines`).then(r => r.json())]);
-        if (mounted) {
-          setData(d); setEngines(e); setDemo(!d.status?.configured);
-          if (d.readPause) setReadPause(d.readPause);
-          if (d.readPause?.cooldownUntil > Date.now()) nextDelay = Math.max(500, d.readPause.cooldownUntil - Date.now() + 300);
-          else if (d.readPause?.manualPaused) nextDelay = 5000;
-        }
-      } catch { if (mounted) setDemo(true); }
-      finally { if (mounted) timer = setTimeout(load, nextDelay); }
-    };
-    loadRef.current = load;
-    load(); const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => { mounted = false; clearTimeout(timer); clearInterval(clock); loadRef.current = null; };
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(clock);
   }, []);
   const sample = demo || !data;
   const positions = sample ? samplePositions : (data.positions || []);
@@ -262,46 +229,18 @@ function App() {
   if(!legacyInputsReady)return <div className="app-shell"><main className="main"><section className="panel"><div className="eyebrow">MONGODB STORAGE</div><h2>Migrating saved strategy inputs</h2><p>Copying your existing dated input sets into MongoDB before opening the monitors.</p></section></main></div>;
   return <div className={`app-shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><Waves size={19}/></div><div><b>SAHI</b><span>TRADE GUARDIAN</span></div></div>
+      <div className="brand"><div className="brand-mark"><Landmark size={19}/></div><div><b>DHAN</b><span>TRADE GUARDIAN</span></div></div>
       <div className="side-label">WORKSPACE</div>
-      <button className={`nav-item ${tab==='alerts'?'selected':''}`} onClick={()=>navigate('alerts')} title="Attention"><Bell size={17}/><span>Attention</span>{alerts.length>0&&<i>{alerts.length}</i>}</button>
-      <button className={`nav-item ${tab==='positions'?'selected':''}`} onClick={()=>navigate('positions')} title="Positions"><Gauge size={17}/><span>Positions</span>{positions.length>0&&<i>{positions.length}</i>}</button>
-      <button className={`nav-item ${tab==='orders'?'selected':''}`} onClick={()=>navigate('orders')} title="Order activity"><Radio size={17}/><span>Order activity</span></button>
-      <button className={`nav-item ${tab==='niftyTrades'?'selected':''}`} onClick={()=>navigate('niftyTrades')} title="NIFTY trade journal"><Activity size={17}/><span>NIFTY trade journal</span></button>
-      <button className={`nav-item ${tab==='paper'?'selected':''}`} onClick={()=>navigate('paper')} title="Paper backtest"><Clock3 size={17}/><span>Paper backtest</span></button>
-      <button className={`nav-item ${tab==='niftyLive'?'selected':''}`} onClick={()=>navigate('niftyLive')} title="NIFTY live monitor"><Activity size={17}/><span>NIFTY live monitor</span></button>
-      <button className={`nav-item ${tab==='goldmLive'?'selected':''}`} onClick={()=>navigate('goldmLive')} title="GOLDM manual monitor"><Coins size={17}/><span>GOLDM manual monitor</span></button>
-      <button className={`nav-item ${tab==='dhan'?'selected':''}`} onClick={()=>navigate('dhan')} title="Dhan API"><Landmark size={17}/><span>Dhan API</span></button>
-      <div className="side-label engines-label">INTELLIGENCE</div>
-      <button className={`nav-item ${tab==='engines'?'selected':''}`} onClick={()=>navigate('engines')} title="Monitoring engines"><Eye size={17}/><span>Monitoring engines</span></button>
+      <button className="nav-item selected" onClick={()=>navigate('dhan')} title="Dhan strategy and account"><Landmark size={17}/><span>Dhan strategy &amp; account</span></button>
       <div className="side-spacer"/>
-      <div className="sidebar-rule"/>
-      <button className="nav-item" onClick={()=>sendDiscipline('fomo')} title="Discipline check-in"><Shield size={17}/><span>Discipline check-in</span></button>
-      <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'SAHI linked':sample?'Preview mode':'Connection needs attention'}</span><button onClick={()=>setTab('engines')} aria-label="Connection details"><ChevronDown size={15}/></button></div>
+      <div className="sidebar-footer"><div className={`tiny-dot ${connected?'green':'amber'}`}/><span>{connected?'Dhan connected':'Dhan connection check'}</span></div>
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
-      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{tab==='alerts'?'Attention':tab==='positions'?'Positions':tab==='orders'?'Order activity':tab==='niftyTrades'?'NIFTY trade journal':tab==='paper'?'Paper backtest':tab==='niftyLive'?'NIFTY live monitor':tab==='goldmLive'?'GOLDM manual monitor':tab==='dhan'?'Dhan API':'Intelligence'}</b></div></div><div className="top-actions"><div className={`connection ${connected?'online':''}`}><span className="pulse"/>{connected?'Live monitoring':sample?'Sample data':'Waiting for SAHI'}</div><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><button className={`api-pause-button ${cooldownSeconds?'cooldown':readPause.manualPaused?'paused':''}`} onClick={toggleReadPause} disabled={Boolean(cooldownSeconds)||Boolean(readPause.livePlanArmed&&!readPause.manualPaused)} title={cooldownSeconds?`SAHI requested a cooldown. Read APIs resume automatically when it ends.${readPause.endpoints?.length?` Paused: ${readPause.endpoints.join(', ')}.`:''}`:readPause.livePlanArmed&&!readPause.manualPaused?'API reads cannot be paused while a live plan is armed.':readPause.manualPaused?'Resume SAHI read APIs':'Pause SAHI read APIs'}>{cooldownSeconds?<><Clock3 size={14}/><span>SAHI retry · {durationLabel(cooldownSeconds)}</span></>:readPause.manualPaused?<><Play size={14}/><span>Resume API reads</span></>:readPause.livePlanArmed?<><ShieldCheck size={14}/><span>Live plan active</span></>:<><Pause size={14}/><span>Pause API reads</span></>}</button><button className="icon-button" onClick={()=>setTab('alerts')} aria-label="Alerts"><Bell size={18}/>{critical>0&&<em>{critical}</em>}</button><div className="avatar">TG</div></div></header>
-      <div className="content">
-        <section className="hero-row"><div><div className="eyebrow"><span className="live-dot"/> GUARDIAN STATUS</div><h1>{critical ? 'Your attention is needed.' : 'Your risk is within view.'}</h1><p>{critical ? `${critical} immediate ${critical===1?'alert requires':'alerts require'} a decision.` : 'SAHI watches the detail. You see the decisions that matter.'}</p></div><div className={`hero-status ${connected?'safe':''}`}><div className="status-icon">{critical?<ShieldAlert size={20}/>:<ShieldCheck size={20}/>}</div><div><b>{critical?'Review critical alerts':connected?'Monitoring positions':sample?'Preview mode':'Connecting to SAHI'}</b><span>{sample?'Connect your read-only SAHI API to show your account':`${enginesOn} monitoring engines active`}</span></div></div></section>
-        {sample&&<div className="preview-note"><Sparkles size={15}/><span><b>Preview mode</b> — sample positions and alerts show the intended experience. Add your rotated SAHI credentials in the backend <code>.env</code> to connect live data.</span></div>}
-        <section className="metrics"><div className="metric-card"><div className="metric-head"><span>OPEN POSITIONS</span><Activity size={15}/></div><div className="metric-value">{positions.length}<small> being monitored</small></div><div className="metric-foot"><span className="metric-tag"><Radio size={12}/>{connected?'Synced with SAHI':'Live data not connected'}</span></div></div><div className="metric-card"><div className="metric-head"><span>OPEN P&amp;L</span><Gauge size={15}/></div><div className={`metric-value ${openPnl>=0?'positive':'negative'}`}>{money(openPnl)}</div><div className="metric-foot">Across current open positions</div></div><div className="metric-card"><div className="metric-head"><span>NEEDS ATTENTION</span><CircleAlert size={15}/></div><div className="metric-value">{alerts.length}<small> active alerts</small></div><div className="metric-foot"><span className={critical?'priority-text':'muted'}>{critical?`${critical} P0 · immediate`: 'Nothing urgent right now'}</span></div></div><div className="metric-card"><div className="metric-head"><span>LAST SYNC</span><Clock3 size={15}/></div><div className="metric-value sync-value">{sample?'Preview':time(data?.status?.fetchedAt || now)}</div><div className="metric-foot">{connected?'Orders and prices refreshed':'Waiting for account connection'}</div></div></section>
-
-        {tab==='alerts'&&<div className="content-grid"><section className="panel alerts-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR ATTENTION</div><h2>Actionable alerts</h2></div><span className="quiet-label"><span className="tiny-dot green"/> Only what matters</span></div>
-          {alerts.length===0?<div className="empty"><div className="empty-icon"><ShieldCheck size={22}/></div><b>Nothing needs your attention</b><span>SAHI will surface a clear next step when a risk rule is triggered.</span></div>:<div className="alert-list">{alerts.map(a=><AlertCard key={a.id} alert={a} position={positions.find(p=>p.positionKey===a.positionKey)} onAcknowledge={onAlert}/>)}</div>}
-          <div className="discipline-strip"><div className="discipline-symbol"><LockKeyhole size={17}/></div><div><b>Pause before the next trade</b><span>Keep to your plan. A missed setup is not a loss.</span></div><button onClick={()=>sendDiscipline('fomo')}>Take a moment <ArrowUpRight size={14}/></button></div>
-        </section><div className="right-rail"><PositionCard position={activePosition} onEdit={setEditing}/><div className="panel discipline-panel"><div className="panel-heading compact"><div><div className="eyebrow">EMOTIONAL GUARD</div><h2>Check in with yourself</h2></div><Shield size={17}/></div><p>What are you feeling before your next decision?</p><div className="emotion-actions"><button onClick={()=>sendDiscipline('loss')}>Recover a loss</button><button onClick={()=>sendDiscipline('fomo')}>Fear of missing out</button><button onClick={()=>sendDiscipline('profit')}>Tempted to exit early</button></div></div></div></div>}
-        {tab==='positions'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">LIVE EXPOSURE</div><h2>Positions under watch</h2></div><span className="quiet-label">{positions.length} active</span></div><div className="position-table"><div className="table-head"><span>INSTRUMENT</span><span>QTY</span><span>ENTRY</span><span>LAST PRICE</span><span>OPEN P&amp;L</span><span>PROTECTION</span></div>{positions.map(p=><PositionRow key={p.positionKey} position={p} onEdit={setEditing}/>)}</div>{positions.length===0&&<div className="empty"><b>No open positions found</b><span>Open positions from your SAHI account will appear here.</span></div>}</section>}
-        {tab==='orders'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">READ ONLY · SAHI</div><h2>Order activity</h2></div><span className="quiet-label">Filled and pending orders</span></div><Orders data={data} sample={sample}/></section>}
-        {tab==='niftyTrades'&&<NiftyTrades/>}
-        {tab==='engines'&&<section className="panel wide-panel"><div className="panel-heading"><div><div className="eyebrow">BACKGROUND INTELLIGENCE</div><h2>What SAHI is watching</h2></div><span className="quiet-label"><Eye size={14}/> Detail stays in the background</span></div><div className="engine-grid">{(engines.length?engines:[]).map((e,i)=><div className="engine-item" key={e.name}><div className="engine-icon">{[<Activity/>,<Waves/>,<Gauge/>,<SlidersHorizontal/>,<Shield/>,<Radio/>,<LockKeyhole/>][i%7]}</div><div><b>{e.name}</b><span>{e.note || 'Combining market signals to avoid noisy alerts.'}</span></div><span className={`engine-state ${e.state}`}>{e.state==='active'?'ACTIVE':e.state==='read-only'?'READ ONLY':e.state==='paper-only'?'PAPER ONLY':e.state==='limited'?'LIMITED':'SETUP'}</span></div>)}{sample&&!engines.length&&<div className="system-note"><CircleAlert size={17}/>Connect the backend to inspect monitoring engine status.</div>}</div><div className="boundary-note"><ShieldCheck size={18}/><div><b>Read-only by design</b><span>SAHI can observe orders and positions but does not place, change, or cancel broker orders. Stops and targets saved here are alert thresholds, not exchange orders.</span></div></div></section>}
-        {tab==='paper'&&<PaperTrading/>}
-        {tab==='niftyLive'&&<NiftyLiveMonitor onReadPause={setReadPause} readPause={readPause}/>}
-        {tab==='goldmLive'&&<GoldmLiveMonitor onReadPause={setReadPause} readPause={readPause}/>}
-        {tab==='dhan'&&<DhanApiPage/>}
-        <footer className="footer"><span>SAHI · Trade Guardian</span><span>Observe everything. Alert only when necessary.</span><span>Personal risk tool · No guarantee of results</span></footer>
-      </div>
-    </main>
+      <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>Dhan strategy &amp; account</b></div></div><div className="top-actions"><button className="table-action" type="button" title="Enter the private APP_DATA_KEY configured on the backend" onClick={()=>{const value=window.prompt('Enter APP_DATA_KEY from the backend private environment. The key stays in this browser session.');if(value!==null){if(value.trim())sessionStorage.setItem('trade-guardian-app-data-key',value.trim());else sessionStorage.removeItem('trade-guardian-app-data-key');setAppDataKey(value.trim());window.location.reload();}}}><Database size={13}/> Data access</button><div className="avatar">TG</div></div></header>      <div className="content">
+        <DhanApiPage/>
+        <footer className="footer"><span>DHAN · Trade Guardian</span><span>Dhan account polling and strategy controls</span><span>Personal risk tool · No guarantee of results</span></footer>
+      </div>    </main>
     {editing&&<ProtectionModal position={editing} onClose={()=>setEditing(null)} onSave={saveProtection}/>}
     {alertToast&&<div className={`global-alert-toast ${alertToast.alert.priority==='P0'?'critical':''}`} role="alert" aria-live={alertToast.alert.priority==='P0'?'assertive':'polite'}><div className="global-alert-icon"><CircleAlert size={19}/></div><div className="global-alert-copy"><div className="global-alert-label">NEW ALERT · {alertToast.alert.priority||'NOTICE'}</div><b>{alertToast.alert.title}</b><span>{alertToast.alert.message}{alertToast.additionalCount>0?` · and ${alertToast.additionalCount} more new alert${alertToast.additionalCount===1?'':'s'}`:''}</span></div><button className="global-alert-review" onClick={()=>{setTab('alerts');setAlertToast(null);clearTimeout(alertToastTimerRef.current);}}>Review on Attention</button><button className="global-alert-dismiss" aria-label="Dismiss alert notification" title="Dismiss notification" onClick={()=>{setAlertToast(null);clearTimeout(alertToastTimerRef.current);}}>×</button></div>}
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
@@ -343,6 +282,9 @@ function DhanApiPage() {
   const [contracts, setContracts] = useState([]);
   const [contractSpot, setContractSpot] = useState(null);
   const [contractError, setContractError] = useState('');
+  const [accountSnapshot, setAccountSnapshot] = useState(null);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [accountError, setAccountError] = useState('');
   const [liveKey, setLiveKey] = useState('');
   const [liveConsent, setLiveConsent] = useState(false);
   const [liveBusy, setLiveBusy] = useState(false);
@@ -359,10 +301,23 @@ function DhanApiPage() {
     } catch (e) { setError(e.message || 'Could not reach the backend.'); }
     finally { setLoading(false); }
   };
+  const refreshAccount = async () => {
+    setAccountLoading(true); setAccountError('');
+    try {
+      const response = await fetch(`${API}/api/dhan/account-snapshot`, { headers: storageHeaders(), cache: 'no-store' });
+      const text = await response.text(); let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { throw new Error(`Dhan account poll returned non-JSON HTTP ${response.status}.`); }
+      if (!response.ok) throw new Error(body.error || `Dhan account poll failed (HTTP ${response.status}).`);
+      setAccountSnapshot(body);
+    } catch (e) { setAccountError(e.message || 'Could not poll Dhan orders and positions.'); }
+    finally { setAccountLoading(false); }
+  };
   useEffect(() => {
     refresh();
-    const timer = setInterval(() => refresh(), 10000);
-    return () => clearInterval(timer);
+    refreshAccount();
+    const statusTimer = setInterval(() => refresh(), 30000);
+    const accountTimer = setInterval(() => refreshAccount(), 15000);
+    return () => { clearInterval(statusTimer); clearInterval(accountTimer); };
   }, []);
   const connected = Boolean(status?.connected);
   const livePlan = status?.livePlan || null;
@@ -405,10 +360,20 @@ function DhanApiPage() {
     } catch (e) { setError(e.message); }
     finally { setLiveBusy(false); }
   };
+  const accountRows = (value, names) => {
+    const candidates = [value, value?.data, value?.response, value?.result];
+    for (const candidate of candidates) {
+      if (Array.isArray(candidate)) return candidate;
+      for (const name of names) if (Array.isArray(candidate?.[name])) return candidate[name];
+    }
+    return [];
+  };
+  const dhanPositions = accountRows(accountSnapshot?.positions, ['positions', 'positionList']);
+  const dhanOrders = accountRows(accountSnapshot?.orders, ['orders', 'orderList']);
   return <div className="paper-layout">
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">SEPARATE BROKER INTEGRATION</div><h2>Dhan API · NIFTY and GOLDM</h2></div><span className={`engine-state ${connected&&status?.liveOrdersEnabled?'active':'needs-setup'}`}>{connected?(status?.liveOrdersEnabled?'LIVE GATES ON':'LIVE LOCKED'):'SETUP'}</span></div>
-      <p className="paper-intro">Dhan uses a separate broker namespace. Existing SAHI live managers are not changed. Dhan credentials stay on the backend and are never shown here.</p>
+      <p className="paper-intro">Dhan is the active broker for account polling and live strategy execution. Broker credentials remain on the backend.</p>
       {loading&&!status&&<div className="catalog-status">Checking Dhan backend configuration…</div>}
       {error&&<div className="form-error paper-error">{error}</div>}
       {status&&<div className="paper-summary">
@@ -421,6 +386,15 @@ function DhanApiPage() {
       {status?.message&&<div className={connected&&status?.liveOrderWritesImplemented?'catalog-status':'catalog-missing'}>{status.message}</div>}
       {status?.missing?.length>0&&<div className="catalog-missing"><b>Dhan backend setup still needs:</b><span>{status.missing.join(' · ')}</span></div>}
       <button className="table-action paper-reset-button" type="button" onClick={refresh} disabled={loading}>{loading?'Checking…':'Check Dhan connection'}</button>
+    </section>
+    <section className="panel">
+      <div className="panel-heading"><div><div className="eyebrow">DHAN ACCOUNT · AUTO-POLL</div><h2>Positions and order activity</h2></div><span className="quiet-label">{accountSnapshot?.polledAt?`Updated ${time(accountSnapshot.polledAt)}`:accountLoading?'Polling…':'Waiting for data key'}</span></div>
+      <p className="paper-intro">Orders, positions and Super Orders refresh from Dhan every 15 seconds while this app is open.</p>
+      {accountError&&<div className="form-error">{accountError}</div>}
+      <button className="table-action paper-reset-button" type="button" onClick={refreshAccount} disabled={accountLoading}>{accountLoading?'Refreshing Dhan account…':'Refresh Dhan account now'}</button>
+      <div className="paper-summary"><div><span>OPEN POSITIONS</span><b>{dhanPositions.filter(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0).length}</b></div><div><span>ORDERS RETURNED</span><b>{dhanOrders.length}</b></div><div><span>SUPER ORDERS</span><b>{accountRows(accountSnapshot?.superOrders,['superOrders','orders']).length}</b></div><div><span>LAST Dhan POLL</span><b>{accountSnapshot?.polledAt?time(accountSnapshot.polledAt):'—'}</b></div></div>
+      <div className="paper-events">{dhanPositions.filter(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0).map((position,index)=><div className="paper-event" key={`position-${position.securityId||position.tradingSymbol||index}`}><time>POSITION</time><b>{position.tradingSymbol||position.trading_symbol||position.symbol||position.securityId||'Dhan contract'}</b><span>Net qty {position.netQty??position.net_qty??position.netQuantity??'—'} · avg ₹{position.costPrice??position.buyAvg??position.averagePrice??'—'} · P&amp;L ₹{position.unrealizedProfit??position.unrealized_pnl??'—'}</span></div>)}{!dhanPositions.some(position=>Number(position.netQty??position.net_qty??position.netQuantity??0)!==0)&&accountSnapshot&&!accountError&&<div className="empty"><b>No open Dhan positions</b><span>Open broker positions will appear here on the next poll.</span></div>}</div>
+      <div className="paper-events">{dhanOrders.slice(0,12).map((order,index)=><div className="paper-event" key={`order-${order.orderId||order.order_id||index}`}><time>{order.createTime||order.create_time?time(order.createTime||order.create_time):'ORDER'}</time><b>{String(order.orderStatus||order.order_status||order.status||'UNKNOWN').replaceAll('_',' ')}</b><span>{order.tradingSymbol||order.trading_symbol||order.symbol||order.securityId||'Dhan contract'} · {order.transactionType||order.transaction_type||order.side||'—'} · filled {order.filledQty??order.filled_qty??'0'}/{order.quantity??order.qty??'—'}</span></div>)}{!dhanOrders.length&&accountSnapshot&&!accountError&&<div className="empty"><b>No Dhan orders returned</b><span>Orders will appear here after Dhan reports them.</span></div>}</div>
     </section>
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">IMPLEMENTATION STATUS</div><h2>Strategy and protection</h2></div><ShieldCheck size={17}/></div>
