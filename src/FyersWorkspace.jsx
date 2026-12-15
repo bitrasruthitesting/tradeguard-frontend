@@ -7,7 +7,14 @@ export default function FyersWorkspace({ api, privateFetch, dashboard, statistic
   const [busy, setBusy] = useState(false);
   async function call(path, options = {}) {
     const response = await privateFetch(api + '/api/fyers' + path, { ...options, headers: { 'X-App-CSRF': sessionStorage.getItem('tg-csrf-token') || '', ...options.headers } });
-    const body = await response.json();
+    const text = await response.text();
+    let body;
+    try { body = text ? JSON.parse(text) : {}; }
+    catch {
+      throw new Error(response.status === 404
+        ? 'FYERS routes are missing on the running backend. Deploy backend commit a1010b9 or newer and restart the service.'
+        : `The backend returned HTML or an invalid response (HTTP ${response.status}). Check the backend deployment.`);
+    }
     if (!response.ok) throw new Error(body.error || 'FYERS request failed.');
     return body;
   }
@@ -38,6 +45,7 @@ export default function FyersWorkspace({ api, privateFetch, dashboard, statistic
       <div><span>LIVE ORDERS</span><b>Locked</b></div></div>
     {error && <div className="form-error">{error}</div>}
     {status?.error && <div className="form-error">{status.error}</div>}
+    {status && !status.configured && <div className="catalog-missing">Set FYERS_APP_ID, FYERS_SECRET_KEY and FYERS_REDIRECT_URI on the backend VPS, then restart the service.</div>}
     <div className="catalog-missing">Automated GOLDM execution is not enabled. Complete FYERS setup and strategy validation before trading.</div>
     <button className="table-action paper-reset-button" disabled={busy || !status?.configured} onClick={login}>Sign in to FYERS</button>
     <button className="table-action paper-reset-button" disabled={busy} onClick={check}>Check connection</button>
