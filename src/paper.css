@@ -30,6 +30,14 @@
 .dhan-live-card>form{grid-column:1;min-width:0}
 .dhan-live-card>.dhan-plan-timeline{grid-column:2;min-width:0;margin:0;padding:0 0 0 16px;border-top:0;border-left:1px solid #20333c}
 .dhan-live-card .dhan-plan-timeline .paper-events{max-height:590px;margin-top:8px}
+.paper-layout.nifty-live-layout{grid-template-columns:minmax(0,1fr)}
+.nifty-live-card{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);column-gap:18px;align-items:start;min-width:0}
+.nifty-live-card>.panel-heading{grid-column:1/-1;min-width:0}
+.nifty-live-inputs{grid-column:1;min-width:0}
+.nifty-live-status{grid-column:2;min-width:0;border-left:1px solid #20333c;padding-left:16px}
+.nifty-live-status>.live-current-status{margin-top:0}
+.nifty-live-status .live-timeline-list{max-height:590px;overflow:auto}
+@media(max-width:900px){.nifty-live-card{grid-template-columns:minmax(0,1fr)}.nifty-live-card>.panel-heading,.nifty-live-inputs,.nifty-live-status{grid-column:1}.nifty-live-status{margin-top:14px;padding:13px 0 0;border-left:0;border-top:1px solid #20333c}.nifty-live-status .live-timeline-list{max-height:360px}}
 .activity-summary{margin:0 0 14px}
 .activity-summary b{font:600 12px 'DM Mono',monospace}
 .paper-summary b.positive{color:var(--mint)}
