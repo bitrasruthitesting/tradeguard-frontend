@@ -6,6 +6,14 @@ const empty = () => ({ expiry: '', strike: '', lots: '1', lotSize: '', high: '',
 const headers = () => ({ 'Content-Type': 'application/json', 'X-App-CSRF': sessionStorage.getItem('tg-csrf-token') || '' });
 const clock = value => value ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).format(new Date(value)) + ' IST' : 'No successful read yet';
 const label = state => String(state || 'DISARMED').replaceAll('_', ' ');
+const gateLabels = [
+  ['ordersFlag', 'FYERS_LIVE_ORDERS_ENABLED=true'],
+  ['confirmationFlag', 'FYERS_LIVE_CONFIRMATION=true'],
+  ['armKeyConfigured', 'FYERS_LIVE_ARM_KEY configured'],
+  ['multiplierConfigured', 'FYERS_GOLDM_PRICE_MULTIPLIER configured'],
+  ['appIdConfigured', 'FYERS_APP_ID configured'],
+  ['tokenConfigured', 'FYERS access token configured']
+];
 
 export default function FyersGoldmMonitor({ api, privateFetch }) {
   const [date, setDate] = useState(today);
@@ -78,6 +86,8 @@ export default function FyersGoldmMonitor({ api, privateFetch }) {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   const armed = Boolean(status?.armed);
+  const missingGates = status?.liveGates ? gateLabels.filter(([id]) => !status.liveGates[id]) : [];
+  const canArm = Boolean(status?.enabled && key.trim() && consent && !busy);
   const shown = armed && status?.plan?.levels ? status.plan.levels : form;
   const priceField = (name, field, value, onChange, optional = false) => <label key={field}>{name}{optional ? ' (optional)' : ''}
     <input type="number" min="0.01" step="0.01" value={value ?? ''} disabled={armed} onChange={e => onChange(e.target.value)} /></label>;
@@ -108,9 +118,17 @@ export default function FyersGoldmMonitor({ api, privateFetch }) {
         <label className="fy-key">FYERS live arm key<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} placeholder="Enter backend arm key" /></label>
         {!armed && <label className="fy-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I authorize GOLDM live orders and management today.</label>}
         {armed && status?.plan?.paused && <label className="fy-consent"><input type="checkbox" checked={reconciled} onChange={e => setReconciled(e.target.checked)} /> I have checked current FYERS orders, positions and protection.</label>}
-        <button className="primary-button" disabled={busy || !key || (!armed && (!consent || !status?.enabled))} onClick={() => action(armed ? 'disarm' : 'arm')}>{armed ? 'Disarm plan' : 'Arm GOLDM live plan'}</button>
+        {!armed && status && !status.enabled && <div className="fy-gates" role="status">
+          <b>Live execution is locked</b>
+          {status.liveGates ? <><p>Missing VPS settings</p><ul>{missingGates.map(([id, text]) => <li key={id}>{text}</li>)}</ul></>
+            : <p>The backend does not provide gate details. Deploy the latest backend and restart the service.</p>}
+          <p>Update the service environment, restart the backend, then refresh the settings here.</p>
+          <button type="button" className="table-action" onClick={refresh}>Refresh live settings</button>
+        </div>}
+        <button className="primary-button" disabled={armed ? busy || !key.trim() : !canArm} onClick={() => action(armed ? 'disarm' : 'arm')}>{armed ? 'Disarm plan' : 'Arm GOLDM live plan'}</button>
         {armed && status?.plan?.paused && <button className="table-action" disabled={busy || !key || !reconciled || !status?.enabled} onClick={() => action('resume')}>Resume after reconciliation</button>}
-        {!status?.enabled && <small className="fy-muted">Live execution is locked on the backend. Configure the FYERS live gates on the VPS.</small>}
+        {!armed && status?.enabled && !canArm && <small className="fy-muted">Enter the VPS arm key and tick the authorization box to arm.</small>}
+        {!status && <small className="fy-muted">Loading backend live settings…</small>}
       </div>
       <aside className="fy-timeline">
         <div className="eyebrow">LIVE ORDER TIMELINE · GOLDM</div>

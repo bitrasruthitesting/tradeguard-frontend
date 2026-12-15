@@ -11,6 +11,10 @@
 .fy-consent input { accent-color: #71dbb7; }
 .fy-inputs > button { width: 100%; }
 .fy-save { margin-top: 15px; font-size: 10px; color: #8ddcba; }
+.fy-gates { margin: 12px 0; padding: 12px; border: 1px solid #745536; background: #292319; border-radius: 7px; color: #e5c394; font-size: 11px; line-height: 1.5; }
+.fy-gates b { color: #f2c384; }
+.fy-gates p, .fy-gates ul { margin: 6px 0; }
+.fy-gates ul { padding-left: 18px; font-family: 'DM Mono', monospace; overflow-wrap: anywhere; }
 .fy-timeline { border-left: 1px solid #263c46; padding-left: 18px; }
 .fy-status { margin-top: 10px; padding: 14px; border: 1px solid #263c46; border-radius: 8px; background: #0b1922; }
 .fy-status-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; margin-bottom: 8px; }
