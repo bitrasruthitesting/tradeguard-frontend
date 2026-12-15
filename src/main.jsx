@@ -376,7 +376,7 @@ function Orders({data,sample}) {
   return newestFirst.length?<div className="position-table"><div className="table-head order-head"><span>INSTRUMENT</span><span>SIDE</span><span>QUANTITY</span><span>AVG. PRICE</span><span>STATUS</span><span>ORDER TIME</span></div>{newestFirst.slice(0,50).map(o=><div className="table-row order-row" key={o.order_id}><b>{o.symbol}</b><span>{o.txn_type==='B'?'BUY':'SELL'}</span><span>{o.filled_qty}/{o.qty}</span><span>{money(o.avg_price/100)}</span><span className="order-status">{o.status}</span><span>{time(o.created_at??o.placed_at??o.last_modified_at)}</span></div>)}</div>:<div className="empty"><b>No orders found today</b><span>Today's broker order activity will be shown here.</span></div>;
 }
 
-function DhanInstrumentPanel({ view, market, status, liveDay, marketOpen, onRefresh }) {
+function DhanInstrumentPanel({ view, market, status, statusCheckedAt, liveDay, marketOpen, onRefresh }) {
   const live = view === 'dhanLive';
   const [form, setForm] = useState(() => emptyDhanForm(market, live ? liveDay : todayIST()));
   const [loaded, setLoaded] = useState(false);
@@ -524,7 +524,7 @@ function DhanInstrumentPanel({ view, market, status, liveDay, marketOpen, onRefr
       {live&&!plan?.armed&&<InputSaveStatus state={inputSaveState}/>}
       {live&&!plan?.armed ? <><label className="live-key-label">Dhan live arm key<input type="password" autoComplete="new-password" value={liveKey} onChange={e=>setLiveKey(e.target.value)} placeholder="DHAN_LIVE_ARM_KEY from VPS"/></label><label className="consent-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I authorize live orders and management for {market} today.</label><button className="primary-button" type="button" disabled={!marketOpen||!status?.connected||!status?.liveOrdersEnabled||!liveKey||!consent||!selected||busy} onClick={()=>planAction('arm')}>{!marketOpen?'Order window closed':busy?'Checking Dhan…':`Arm ${market} live plan`} <ShieldCheck size={15}/></button></> : live ? null : <button className="primary-button" disabled={busy||!form.expiry||!form.strike}>{busy?'Running replay…':`Run ${market} backtest`} <Activity size={15}/></button>}      {!live&&run&&<div className="paper-result-panel"><div className="paper-summary"><div><span>RESULT</span><b>{run.run?.status}</b></div><div><span>GROSS P&amp;L</span><b className={Number(run.run?.grossPnl||0)>=0?'positive':'negative'}>{money(run.run?.grossPnl||0)}</b></div><div><span>CONTRACT</span><b>{run.contract?.ce?.symbol} / {run.contract?.pe?.symbol}</b></div><div><span>DATA</span><b>{run.dataSource}</b></div><div><span>SESSION TIMELINE</span><b>{run.run?.timelineCandleCount??run.run?.events?.length??0} completed 5-minute bars</b></div></div><div className="paper-events dhan-backtest-timeline">{(run.run?.events||[]).map((item,index)=><div className="paper-event" key={`${item.type}-${item.timestamp}-${index}`}><time>{item.timestamp?<><span>{time(item.timestamp)} bar</span><small>close {time(item.timestamp+5*60_000)}</small></>:'—'}</time><b>{item.type}</b><span>{item.message}</span></div>)}</div></div>}
     </form>
-    {live && <section className="dhan-plan-timeline"><div className="dhan-timeline-heading"><div className="eyebrow">LIVE ORDER TIMELINE · {market}</div><span className="dhan-event-count">{strategyHistory.length} {strategyHistory.length===1?'event':'events'}</span></div>{plan?.plan?.paused&&<div className="catalog-missing">Plan currently paused. Verify the position, pending orders and protection in Dhan before resuming.</div>}<div className="paper-events">{strategyHistory.slice(0,20).map((item,index)=><div className="paper-event" key={`${item.at||index}-${item.state}`}><time>{item.at?new Date(item.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</time><b>{String(item.state||'').replaceAll('_',' ')}</b><span>{item.message}</span></div>)}{!strategyHistory.length&&<div className="empty"><b>No order activity yet</b><span>Order submissions, protection changes, exits and execution issues for this market will appear here.</span></div>}</div></section>}
+    {live && <section className="dhan-plan-timeline"><div className="dhan-timeline-heading"><div className="eyebrow">LIVE ORDER TIMELINE · {market}</div><span className="dhan-event-count">{strategyHistory.length} {strategyHistory.length===1?'event':'events'}</span></div><div className="live-current-status">  <div className="eyebrow">CURRENT STRATEGY STATUS</div>  <strong aria-live="polite">{String(plan.state||"UNKNOWN").replaceAll("_"," ")}</strong>  <p>{plan.message||"Waiting for the backend status."}</p>  {plan?.plan?.paused&&<div className="catalog-missing">Plan currently paused. Verify the position, pending orders and protection in Dhan before resuming.</div>}  <div className="live-status-times">    <span>Status changed · {plan.updatedAt?new Date(plan.updatedAt).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}):"—"} IST</span>    <span>Status checked · {statusCheckedAt?new Date(statusCheckedAt).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}):"—"} IST</span>    <span>Last successful market-data check · {plan.lastMarketDataAt?new Date(plan.lastMarketDataAt).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}):"—"} IST</span>  </div></div><div className="paper-events">{strategyHistory.slice(0,20).map((item,index)=><div className="paper-event" key={`${item.at||index}-${item.state}`}><time>{item.at?new Date(item.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</time><b>{String(item.state||'').replaceAll('_',' ')}</b><span>{item.message}</span></div>)}{!strategyHistory.length&&<div className="empty"><b>No order activity yet</b><span>Order submissions, protection changes, exits and execution issues for this market will appear here.</span></div>}</div></section>}
   </section>;
 }
 
@@ -561,6 +561,7 @@ function DhanMarketActivity({ market, marketOpen, accountSnapshot, accountError,
 
 function DhanApiPage({ view, marketFilter, onAlertsChange }) {
   const [status, setStatus] = useState(null);
+  const [statusCheckedAt,setStatusCheckedAt]=useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [liveDay, setLiveDay] = useState(todayIST());
@@ -596,6 +597,7 @@ function DhanApiPage({ view, marketFilter, onAlertsChange }) {
       try { body = text ? JSON.parse(text) : {}; }
       catch { throw new Error(`Dhan status returned non-JSON HTTP ${response.status}. Check that the frontend API URL points to the active backend.`); }
       setStatus(body);
+      if (response.ok) setStatusCheckedAt(Date.now());
       if (!response.ok) setError(body.error || 'Dhan connection check failed.');
     } catch (e) { setError(e.message || 'Could not reach the backend.'); }
     finally { setLoading(false); }
@@ -605,6 +607,7 @@ function DhanApiPage({ view, marketFilter, onAlertsChange }) {
       const response = await privateFetch(`${API}/api/dhan/live-plan`, { headers: storageHeaders(), cache: 'no-store' });
       const text = await response.text(); const body = text ? JSON.parse(text) : {};
       if (!response.ok) throw new Error(body.error || `Could not refresh local strategy state (HTTP ${response.status}).`);
+      setStatusCheckedAt(Date.now());
       setStatus(current => ({ ...(current || {}), ...body, connected: null, liveOrdersEnabled: Boolean(body.enabled), livePlan: body, livePlans: body.livePlans, profileCheckPaused: true, message: 'Dhan profile and account polling are paused outside the NIFTY and GOLDM order windows.' }));
     } catch (e) { setError(e.message || 'Could not refresh local strategy state.'); }
   };
@@ -797,7 +800,7 @@ function DhanApiPage({ view, marketFilter, onAlertsChange }) {
   </div>;
   if (view === 'dhanLive' || view === 'dhanBacktest') {
     const marketsToShow = marketFilter?.length ? marketFilter : ['NIFTY','GOLDM'];
-    return <div className="paper-layout dhan-workspace-layout"><div className="dhan-market-grid">{marketsToShow.map(market=><DhanInstrumentPanel key={`${view}-${market}`} view={view} market={market} liveDay={liveDay} marketOpen={dhanOrderWindow(market,sessionNow).open} status={status} onRefresh={refresh}/>)}</div>{view==='dhanLive'&&<div className="dhan-market-grid">{marketsToShow.map(market=><DhanMarketActivity key={market} market={market} marketOpen={dhanOrderWindow(market,sessionNow).open} accountSnapshot={accountSnapshot} accountError={accountError} accountLoading={accountLoading} onRefresh={refreshAccount}/>)}</div>}</div>;
+    return <div className="paper-layout dhan-workspace-layout"><div className="dhan-market-grid">{marketsToShow.map(market=><DhanInstrumentPanel key={`${view}-${market}`} view={view} market={market} liveDay={liveDay} marketOpen={dhanOrderWindow(market,sessionNow).open} status={status} statusCheckedAt={statusCheckedAt} onRefresh={refresh}/>)}</div>{view==='dhanLive'&&<div className="dhan-market-grid">{marketsToShow.map(market=><DhanMarketActivity key={market} market={market} marketOpen={dhanOrderWindow(market,sessionNow).open} accountSnapshot={accountSnapshot} accountError={accountError} accountLoading={accountLoading} onRefresh={refreshAccount}/>)}</div>}</div>;
   }
   return <div className={view==='dhanAttention'?'broker-attention-grid':'paper-layout'}>{view==='dhanAttention'&&<SahiAttention api={API} privateFetch={privateFetch}/>}<div className={view==='dhanAttention'?'attention-broker-column':'broker-content-contents'}>
     {view !== 'dhanStats' && <section className={`panel ${view==='dhanAttention'?'dhan-connection-panel':''}`}>
