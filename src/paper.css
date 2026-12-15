@@ -84,6 +84,8 @@
 .dhan-timeline-heading h3{grid-column:1/-1;overflow-wrap:anywhere}
 .paper-result-panel>.live-timeline{margin-top:16px;min-width:0}
 .live-current-status{margin-top:16px;padding:13px;background:#0b1821;border:1px solid #20343d;border-radius:8px;min-width:0}
+.live-status-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.live-status-heading>span{margin-left:auto;text-align:right;color:#82959b;font:9px/1.45 'DM Mono',monospace}
 .live-current-status strong{display:block;margin-top:6px;color:#dce8ee;font-size:12px;overflow-wrap:anywhere}
 .live-current-status p{font-size:10px;line-height:1.5;color:#aebabc;margin:5px 0 9px;overflow-wrap:anywhere}
 .live-status-times{display:flex;flex-direction:column;gap:4px;color:#82959b;font:9px/1.45 'DM Mono',monospace}
