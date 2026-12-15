@@ -42,14 +42,12 @@ export default function FyersWorkspace({ api, privateFetch, dashboard, statistic
     <p className="paper-intro">FYERS supplies the GOLDM broker connection. NIFTY continues to use SAHI.</p>
     <div className="paper-summary"><div><span>APP CONFIGURATION</span><b>{status?.configured ? 'Configured' : 'Setup required'}</b></div>
       <div><span>CONNECTION</span><b>{status?.connected ? 'Reachable' : 'Not connected'}</b></div>
-      <div><span>LIVE ORDERS</span><b>Locked</b></div></div>
+      <div><span>LIVE ORDERS</span><b>{status?.liveOrdersEnabled ? 'Gates enabled' : 'Locked'}</b></div></div>
     {error && <div className="form-error">{error}</div>}
     {status?.error && <div className="form-error">{status.error}</div>}
     {status && !status.configured && <div className="catalog-missing">Set FYERS_APP_ID, FYERS_SECRET_KEY and FYERS_REDIRECT_URI on the backend VPS, then restart the service.</div>}
-    <div className="catalog-missing">Automated GOLDM execution is not enabled. Complete FYERS setup and strategy validation before trading.</div>
+    {status && <div className="catalog-missing">{status.message}</div>}
     <button className="table-action paper-reset-button" disabled={busy || !status?.configured} onClick={login}>Sign in to FYERS</button>
     <button className="table-action paper-reset-button" disabled={busy} onClick={check}>Check connection</button>
-    {!dashboard && <button className="table-action paper-reset-button" disabled={busy} onClick={loadContracts}>Load GOLDM contracts</button>}
-    {contracts && <div className="paper-events">{contracts.length ? contracts.map(c=><div className="paper-event" key={c.symbol}><b>{c.symbol}</b><span>Lot {c.lotSize} · tick {c.tickSize}</span></div>) : <p>No GOLDM options found in the current FYERS master.</p>}</div>}
   </section>;
 }
