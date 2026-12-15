@@ -321,12 +321,12 @@ function App() {
       <button className={`nav-item ${tab==='dhanBacktest'?'selected':''}`} onClick={()=>navigate('dhanBacktest')} title="Backtest strategy"><Activity size={17}/><span>Backtest</span></button>
       <button className={`nav-item ${tab==='dhanStats'?'selected':''}`} onClick={()=>navigate('dhanStats')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
       <div className="side-spacer"/>
-      <BrokerStatus onReviewDhan={()=>navigate('goldmLiveDhan')} api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} dhanOpen={['NIFTY','GOLDM'].some(m=>dhanOrderWindow(m,now).open)}/>
+      <BrokerStatus onReviewDhan={()=>navigate('goldmLiveDhan')} api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} dhanOpen={dhanOrderWindow('GOLDM',now).open}/>
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
       <header className="topbar"><div className="topbar-start"><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}>{sidebarCollapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><div className="breadcrumb">Trade Guardian <span>/</span> <b>{{dhanDashboard:'Dashboard',dhanBacktest:'Backtest',niftyLiveSahi:'NIFTY Live · SAHI',goldmLiveDhan:'GOLDM Live · Dhan',dhanStats:'Statistics'}[tab]}</b></div></div><div className="top-actions"><div className="notification-wrap"><button className="notification-bell" type="button" aria-label={`Notifications${brokerAlerts.length?`, ${brokerAlerts.length} active`:''}`} aria-expanded={notificationsOpen} onClick={()=>setNotificationsOpen(open=>!open)}><Bell size={17}/>{brokerAlerts.length>0&&<span className="notification-count">{brokerAlerts.length>9?'9+':brokerAlerts.length}</span>}</button>{notificationsOpen&&<div className="notification-popover" role="dialog" aria-label="Notifications"><div className="notification-popover-head"><div><b>Notifications</b><span>{brokerAlerts.length?`${brokerAlerts.length} active alerts`:'No active alerts'}</span></div><button type="button" onClick={()=>{setNotificationsOpen(false);navigate('dhanDashboard');}}>View Dashboard</button></div><div className="notification-list">{brokerAlerts.slice(0,10).map(alert=><button type="button" className={`notification-item ${alert.severity||'info'}`} key={alert.id} onClick={()=>{setNotificationsOpen(false);navigate('dhanDashboard');}}><span className="notification-item-mark"><CircleAlert size={15}/></span><span><b>{alert.title}</b><small>{alert.detail}</small></span></button>)}{!brokerAlerts.length&&<div className="notification-empty">Broker risk, protection, and order alerts will appear here.</div>}</div></div>}</div><button className="table-action" type="button" onClick={signOutOwner}><LockKeyhole size={13}/> Sign out</button></div></header>      <div className="content">
-        {tab === 'niftyLiveSahi' ? <NiftyLiveMonitor onReadPause={toggleReadPause} readPause={readPause}/> : tab === 'goldmLiveDhan' ? <DhanApiPage view="dhanLive" marketFilter={['GOLDM']}/> : tab === 'dhanBacktest' ? <PaperTrading/> : tab === 'dhanDashboard' ? <DhanApiPage view="dhanDashboard" onAlertsChange={setBrokerAlerts}/> : <FyersWorkspace api={API} privateFetch={privateFetch} statistics={tab === 'dhanStats'}/>}
+        {tab === 'niftyLiveSahi' ? <NiftyLiveMonitor onReadPause={toggleReadPause} readPause={readPause}/> : tab === 'goldmLiveDhan' ? <DhanApiPage view="dhanLive" marketFilter={['GOLDM']}/> : tab === 'dhanBacktest' ? <PaperTrading/> : tab === 'dhanDashboard' ? <DhanApiPage view="dhanDashboard" onAlertsChange={setBrokerAlerts}/> : <DhanApiPage view="dhanStats"/>}
         <footer className="footer"><span>Trade Guardian</span><span>Strategy, live monitoring and statistics</span><span>Personal risk tool · No guarantee of results</span></footer>
       </div>    </main>
     {editing&&<ProtectionModal position={editing} onClose={()=>setEditing(null)} onSave={saveProtection}/>}
@@ -527,34 +527,6 @@ function DhanInstrumentPanel({ view, market, status, statusCheckedAt, liveDay, m
     </form>
     {live && <section className="dhan-plan-timeline"><div className="dhan-timeline-heading"><div className="eyebrow">LIVE ORDER TIMELINE · {market}</div><span className="dhan-event-count">{strategyHistory.length} {strategyHistory.length===1?'event':'events'}</span></div><div className="live-current-status">  <div className="live-status-heading"><div className="eyebrow">CURRENT STRATEGY STATUS</div><span>Last successful Dhan market-data read · {plan.lastMarketDataAt?new Date(plan.lastMarketDataAt).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"}):"—"} IST</span></div>  <strong aria-live="polite">{String(plan.state||"UNKNOWN").replaceAll("_"," ")}</strong>  <p>{plan.message||"Waiting for the backend status."}</p>  {plan?.plan?.paused&&<div className="catalog-missing">Plan currently paused. Verify the position, pending orders and protection in Dhan before resuming.</div>}  </div><div className="paper-events">{strategyHistory.slice(0,20).map((item,index)=><div className="paper-event" key={`${item.at||index}-${item.state}`}><time>{item.at?new Date(item.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</time><b>{String(item.state||'').replaceAll('_',' ')}</b><span>{item.message}</span></div>)}{!strategyHistory.length&&<div className="empty"><b>No order activity yet</b><span>Order submissions, protection changes, exits and execution issues for this market will appear here.</span></div>}</div></section>}
   </section>;
-}
-
-function FyersCutoverNotice() {
-  const [blocked, setBlocked] = useState(false);
-  const [key, setKey] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let active = true;
-    privateFetch(`${API}/api/dhan/cutover`, { headers: storageHeaders() })
-      .then(r => r.ok ? r.json() : null).then(body => { if (active && body) setBlocked(body.previousFyersPlan); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-  if (!blocked) return null;
-  const clear = async () => {
-    setBusy(true); setError('');
-    try {
-      const response = await privateFetch(`${API}/api/dhan/cutover/fyers-disarm`, { method: 'POST', headers: { ...storageHeaders(), 'X-Live-Order-Key': key }, body: JSON.stringify({ reconciled: confirmed }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Could not reconcile the previous FYERS plan.');
-      setBlocked(false); setKey('');
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
-  };
-  return <section className="panel"><div className="catalog-missing">A previous FYERS GOLDM plan is saved. Check FYERS positions and orders before clearing it. Dhan arming is blocked until reconciliation.</div>
-    <label className="live-key-label">Previous FYERS arm key<input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="new-password"/></label>
-    <label className="consent-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> I checked FYERS orders and positions.</label>
-    <button type="button" className="table-action" disabled={!key || !confirmed || busy} onClick={clear}>Reconcile and clear FYERS plan</button>{error && <div className="form-error">{error}</div>}</section>;
 }
 
 function InputSaveStatus({ state }) {
@@ -825,7 +797,7 @@ function DhanApiPage({ view, marketFilter, onAlertsChange }) {
   useEffect(()=>{onAlertsChange?.(attentionAlerts);},[onAlertsChange,attentionAlertKey]);
   if (view === 'dhanLive' || view === 'dhanBacktest') {
     const marketsToShow = marketFilter?.length ? marketFilter : ['NIFTY','GOLDM'];
-    return <div className="paper-layout dhan-workspace-layout">{view==='dhanLive'&&<FyersCutoverNotice/>}<div className="dhan-market-grid">{marketsToShow.map(market=><DhanInstrumentPanel key={`${view}-${market}`} view={view} market={market} liveDay={liveDay} marketOpen={dhanOrderWindow(market,sessionNow).open} status={status} statusCheckedAt={statusCheckedAt} onRefresh={refresh}/>)}</div>{view==='dhanLive'&&<div className="dhan-market-grid">{marketsToShow.map(market=><DhanMarketActivity key={market} market={market} marketOpen={dhanOrderWindow(market,sessionNow).open} accountSnapshot={accountSnapshot} accountError={accountError} accountLoading={accountLoading} onRefresh={refreshAccount}/>)}</div>}</div>;
+    return <div className="paper-layout dhan-workspace-layout"><div className="dhan-market-grid">{marketsToShow.map(market=><DhanInstrumentPanel key={`${view}-${market}`} view={view} market={market} liveDay={liveDay} marketOpen={dhanOrderWindow(market,sessionNow).open} status={status} statusCheckedAt={statusCheckedAt} onRefresh={refresh}/>)}</div>{view==='dhanLive'&&<div className="dhan-market-grid">{marketsToShow.map(market=><DhanMarketActivity key={market} market={market} marketOpen={dhanOrderWindow(market,sessionNow).open} accountSnapshot={accountSnapshot} accountError={accountError} accountLoading={accountLoading} onRefresh={refreshAccount}/>)}</div>}</div>;
   }
   return <div className={view==='dhanDashboard'?'broker-attention-grid':'paper-layout'}>{view==='dhanDashboard'&&<SahiAttention api={API} privateFetch={privateFetch}/>}<div className={view==='dhanDashboard'?'attention-broker-column':'broker-content-contents'}>
     {view !== 'dhanStats' && <section className={`panel ${view==='dhanDashboard'?'dhan-connection-panel':''}`}>
