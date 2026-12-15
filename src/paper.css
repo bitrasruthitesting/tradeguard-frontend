@@ -73,3 +73,26 @@
 @media(max-width:560px){.strategy-edit-modal{padding:16px}.strategy-edit-modal .paper-fields{grid-template-columns:minmax(0,1fr);gap:10px}.edit-plan-actions{grid-template-columns:1fr}.strategy-edit-modal .live-key-label{grid-template-columns:1fr}.strategy-edit-modal>p{margin-right:16px}}
 
 .paper-layout>.live-timeline{grid-column:1/-1;margin-top:0}
+
+.broker-attention-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+.attention-broker-column{display:flex;flex-direction:column;gap:14px;min-width:0}
+.attention-broker-column>.panel{min-width:0}
+.broker-content-contents{display:contents}
+.attention-subheading{font-size:12px;color:#dce8ee;margin:16px 0 6px}
+.broker-count,.dhan-event-count{white-space:nowrap;flex:none;color:#8fa0a7;font:10px 'DM Mono',monospace}
+.dhan-timeline-heading{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:5px 10px}
+.dhan-timeline-heading h3{grid-column:1/-1;overflow-wrap:anywhere}
+.paper-result-panel>.live-timeline{margin-top:16px;min-width:0}
+.paper-result-panel .live-timeline .panel-heading{flex-wrap:wrap;gap:6px}
+.paper-result-panel .live-timeline .quiet-label{white-space:nowrap}
+.sidebar-footer.broker-status-footer{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.broker-status-row{display:flex;align-items:center;gap:9px;min-width:0;font-size:11px;color:#aab8bd}
+.broker-status-dot{display:block;width:8px;height:8px;flex:none;border-radius:50%;background:#77858b}
+.broker-status-dot.open{background:#75dcb7;box-shadow:0 0 7px #75dcb755}
+.broker-status-dot.paused{background:#f3ba77}
+.broker-status-dot.closed,.broker-status-dot.unknown{background:#758188}
+.broker-status-row small{margin-left:auto;font-size:9px;color:#82959b;text-transform:capitalize}
+.sidebar-collapsed .broker-status-row{justify-content:center}
+.sidebar-collapsed .broker-status-row small{display:none}
+@media(max-width:900px){.broker-attention-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:780px){.broker-status-row small{display:none}}
