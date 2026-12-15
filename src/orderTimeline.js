@@ -1,0 +1,15 @@
+// Broker actions and their reconciliation outcomes shown in the live order timeline.
+// Strategy evaluation and waiting messages remain in the stored history.
+const orderStates = new Set([
+  'ENTRY_TRIGGER_SUBMITTED', 'ENTRY_NOT_FILLED', 'ENTRY_RECONCILIATION',
+  'EXISTING_POSITION_RECOVERED', 'POSITION_PROTECTED', 'BREAKEVEN_PROTECTED',
+  'TARGET_TRAIL_ARMED', 'REVERSAL_EXIT_TRIGGERED', 'TARGET_REJECTION_EXIT',
+  'EXIT_PENDING', 'EXIT_RECONCILIATION', 'POSITION_RECONCILIATION',
+  'STOP_FILLED', 'POSITION_CLOSED', 'PROTECTION_FAILED', 'PROTECTION_UNCONFIRMED',
+  'EXECUTION_ERROR', 'ORDER_SUBMITTED', 'EXIT_SUBMITTED', 'TRAIL_UPDATED',
+  'ORDER_RECONCILED_AFTER_CLOSE', 'ORDER_UNRESOLVED', 'EXIT_UNCONFIRMED',
+  'ENTRY_CANCEL_UNCONFIRMED', 'ENTRY_CANCELLED', 'ENTRY_CANCELLED_AFTER_CLOSE',
+  'EXECUTION_UNCERTAIN'
+]);
+
+export const isOrderTimelineEvent = item => orderStates.has(String(item?.state || item?.type || '').toUpperCase());
