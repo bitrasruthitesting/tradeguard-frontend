@@ -18,14 +18,10 @@ export default function BrokerStatus({ api, readPause, niftyOpen, dhanOpen, onRe
     return () => { active = false; clearInterval(timer); window.removeEventListener('broker-status-refresh', refresh); };
   }, [api]);
   const sahi = !niftyOpen ? 'closed' : !health ? 'unknown' : !health.sahiPollingEnabled || health.sahiPaused || readPause?.manualPaused || readPause?.cooldownActive ? 'paused' : 'open';
-  const dhan = !dhanOpen ? 'closed' : !health ? 'unknown' : !health.dhan?.configured || health.dhanPaused || health.dhan?.rateLimit?.cooldownActive ? 'paused' : 'open';
-  const dhanReason = health?.dhan?.rateLimit?.cooldownActive
-    ? `Rate-limit cooldown · ${health.dhan.rateLimit.retryAfterSeconds}s`
-    : !health?.dhan?.configured ? 'Credentials not configured'
-    : health?.dhanPausedMarkets?.length ? `${health.dhanPausedMarkets.join(', ')} plan paused`
-    : health?.dhanPaused ? 'A live plan is paused' : '';
+  const dhan = !dhanOpen ? 'closed' : !health ? 'unknown' : !health.fyers?.tokenConfigured ? 'paused' : 'open';
+  const dhanReason = 'FYERS login required';
   return <div className="sidebar-footer broker-status-footer">
-    {[['SAHI', sahi], ['Dhan', dhan]].map(([name, status]) => <div className="broker-status-row" key={name} title={`${name} · ${status}`}>
+    {[['SAHI', sahi], ['FYERS', dhan]].map(([name, status]) => <div className="broker-status-row" key={name} title={`${name} · ${status}`}>
       <i className={`broker-status-dot ${status}`} /><span>{name}</span><small>{status}</small>
     </div>)}
     {dhan === 'paused' && <div className="broker-status-reason"><span>{dhanReason}</span><button type="button" onClick={onReviewDhan}>Review GOLDM</button></div>}
