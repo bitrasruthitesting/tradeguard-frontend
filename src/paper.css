@@ -11,6 +11,7 @@
 .dhan-attention-layout .dhan-connection-panel{grid-area:connection}
 .dhan-attention-layout .dhan-account-panel{grid-area:account}
 .dhan-market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.dhan-market-grid>:only-child{grid-column:1/-1}
 .dhan-market-card,.dhan-activity-card{min-width:0}
 .dhan-market-card .paper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dhan-activity-card .activity-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -24,9 +25,22 @@
 .dhan-plan-timeline .panel-heading{align-items:flex-start;margin-bottom:6px}
 .dhan-plan-timeline h3{margin:4px 0;color:#dce8ee;font-size:11px;line-height:1.5;font-weight:500}
 .dhan-plan-timeline .paper-events{max-height:260px;margin:6px 0 0;overflow:auto}
+.dhan-live-card{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);column-gap:18px;align-items:start}
+.dhan-live-card>.panel-heading,.dhan-live-card>.dhan-session-notice,.dhan-live-card>.form-error{grid-column:1/-1;min-width:0}
+.dhan-live-card>form{grid-column:1;min-width:0}
+.dhan-live-card>.dhan-plan-timeline{grid-column:2;min-width:0;margin:0;padding:0 0 0 16px;border-top:0;border-left:1px solid #20333c}
+.dhan-live-card .dhan-plan-timeline .paper-events{max-height:590px;margin-top:8px}
+.activity-summary{margin:0 0 14px}
+.activity-summary b{font:600 12px 'DM Mono',monospace}
+.paper-summary b.positive{color:var(--mint)}
+.paper-summary b.negative{color:var(--red)}
+.statistics-account-activity{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}
+.statistics-account-activity h3{font-size:.85rem;color:#dce8ee;margin:0 0 8px}
 @media(max-width:1100px){.dhan-market-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.paper-layout.dhan-attention-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"toast" "alerts" "connection" "account"}}
 @media(max-width:640px){.dhan-market-grid{gap:12px}.dhan-market-card .paper-fields,.dhan-activity-card .activity-columns{grid-template-columns:1fr}}
+@media(max-width:900px){.dhan-live-card{grid-template-columns:minmax(0,1fr)}.dhan-live-card>.panel-heading,.dhan-live-card>.dhan-session-notice,.dhan-live-card>.form-error,.dhan-live-card>form,.dhan-live-card>.dhan-plan-timeline{grid-column:1}.dhan-live-card>.dhan-plan-timeline{grid-row:auto;margin-top:14px;padding:13px 0 0;border-top:1px solid #20333c;border-left:0}.dhan-live-card .dhan-plan-timeline .paper-events{max-height:360px}}
+@media(max-width:640px){.statistics-account-activity{grid-template-columns:minmax(0,1fr)}}
 
 .live-key-label{display:grid;grid-template-columns:minmax(118px,150px) minmax(0,1fr);align-items:center;gap:8px;margin:12px 0;color:#bdc9ca;font:500 10px/1.45 'DM Sans',sans-serif}
 .live-key-label input{display:block;width:100%;min-width:0;height:36px;margin:0;padding:8px 10px;background:#091720;border:1px solid #2a3e48;border-radius:6px;color:#e4efed;font:11px 'DM Mono',monospace;outline:none}
