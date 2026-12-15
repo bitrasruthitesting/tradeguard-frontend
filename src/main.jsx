@@ -321,7 +321,7 @@ function App() {
       <button className={`nav-item ${tab==='goldmLiveDhan'?'selected':''}`} onClick={()=>navigate('goldmLiveDhan')} title="GOLDM live strategy through Dhan"><Radio size={17}/><span>GOLDM Live · Dhan</span></button>
       <button className={`nav-item ${tab==='dhanStats'?'selected':''}`} onClick={()=>navigate('dhanStats')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
       <div className="side-spacer"/>
-      <BrokerStatus api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} dhanOpen={['NIFTY','GOLDM'].some(m=>dhanOrderWindow(m,now).open)}/>
+      <BrokerStatus onReviewDhan={()=>navigate('goldmLiveDhan')} api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} dhanOpen={['NIFTY','GOLDM'].some(m=>dhanOrderWindow(m,now).open)}/>
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
     <main className="main">
@@ -497,7 +497,7 @@ function DhanInstrumentPanel({ view, market, status, statusCheckedAt, liveDay, m
       const response = await privateFetch(`${API}/api/dhan/live-plan/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', ...storageHeaders(), 'X-Dhan-Live-Order-Key': liveKey.trim() }, body: JSON.stringify(action === 'arm' ? { ...form, underlying: market, expiry: selected?.expiry || form.expiry, strike: selected?.strike ?? form.strike, lotSize: selected?.lotSize ?? form.lotSize, takeProfit: form.takeProfit } : { underlying: market }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `Could not ${action} Dhan plan (HTTP ${response.status}).`);
-      setLiveKey(''); setConsent(false); await onRefresh();
+      setLiveKey(''); setConsent(false); window.dispatchEvent(new Event('broker-status-refresh')); await onRefresh();
       return true;
     } catch (error) { setError(error.message); return false; }
     finally { setBusy(false); }

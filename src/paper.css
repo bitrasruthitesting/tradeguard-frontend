@@ -96,6 +96,9 @@
 .broker-status-dot.paused{background:#f3ba77}
 .broker-status-dot.closed,.broker-status-dot.unknown{background:#758188}
 .broker-status-row small{margin-left:auto;font-size:9px;color:#82959b;text-transform:capitalize}
+.broker-status-reason{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding-left:17px;color:#e8b87c;font-size:10px;line-height:1.4}
+.broker-status-reason button{padding:0;border:0;background:none;color:#85d9b5;font:inherit;text-decoration:underline;cursor:pointer}
+.sidebar-collapsed .broker-status-reason{display:none}
 .sidebar-collapsed .broker-status-row{justify-content:center}
 .sidebar-collapsed .broker-status-row small{display:none}
 @media(max-width:900px){.broker-attention-grid{grid-template-columns:minmax(0,1fr)}}
