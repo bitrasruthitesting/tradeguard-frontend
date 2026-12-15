@@ -33,7 +33,10 @@ export default function SahiAttention({ api, privateFetch }) {
   const stale = Boolean(snapshot?.status?.stale || paused);
   const positions = snapshot?.positions || [];
   const orders = snapshot?.orders || [];
-  const alerts = (snapshot?.alerts || []).filter(a => !a.acknowledged);
+  const alerts = (snapshot?.alerts || []).filter(a => {
+    const text = `${a.title || ''} ${a.message || ''} ${a.action || ''}`;
+    return !a.acknowledged && (!/GOLDM/i.test(text) || /NIFTY/i.test(text));
+  });
   return <div className="attention-broker-column">
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">BROKER INTEGRATION</div><h2>SAHI API · NIFTY</h2></div><span className={`engine-state ${snapshot?.status?.connected && !stale ? 'active' : 'needs-setup'}`}>{paused ? 'PAUSED' : snapshot?.status?.connected && !stale ? 'CONNECTED' : 'UNVERIFIED'}</span></div>

@@ -85,6 +85,21 @@
 .broker-attention-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
 .attention-broker-column{display:flex;flex-direction:column;gap:14px;min-width:0}
 .attention-broker-column>.panel{min-width:0}
+/* Both brokers use the same connection, alerts and activity rows. */
+@media(min-width:901px){
+  .broker-attention-grid{grid-template-rows:auto auto auto;align-items:stretch}
+  .broker-attention-grid>.attention-broker-column{display:grid;grid-template-rows:subgrid;grid-row:span 3;gap:14px}
+  .attention-broker-column>.dhan-connection-panel{grid-row:1}
+  .attention-broker-column>.dhan-alerts-panel{grid-row:2}
+  .attention-broker-column>.dhan-account-panel{grid-row:3}
+}
+.broker-attention-grid .panel .panel-heading{align-items:flex-start}
+.broker-attention-grid .attention-event{grid-template-columns:70px minmax(90px, .7fr) minmax(0, 2fr)}
+@media(max-width:900px){
+  .attention-broker-column>.dhan-connection-panel{order:0}
+  .attention-broker-column>.dhan-alerts-panel{order:1}
+  .attention-broker-column>.dhan-account-panel{order:2}
+}
 .broker-content-contents{display:contents}
 .attention-subheading{font-size:12px;color:#dce8ee;margin:16px 0 6px}
 .broker-count,.dhan-event-count{white-space:nowrap;flex:none;color:#8fa0a7;font:10px 'DM Mono',monospace}
