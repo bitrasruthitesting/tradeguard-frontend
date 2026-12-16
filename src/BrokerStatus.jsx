@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-export default function BrokerStatus({ api, readPause, niftyOpen, dhanOpen, onReviewDhan }) {
+export default function BrokerStatus({ api, readPause, niftyOpen, goldmOpen }) {
   const [health, setHealth] = useState(null);
   useEffect(() => {
     let active = true;
@@ -17,13 +17,11 @@ export default function BrokerStatus({ api, readPause, niftyOpen, dhanOpen, onRe
     window.addEventListener('broker-status-refresh', refresh);
     return () => { active = false; clearInterval(timer); window.removeEventListener('broker-status-refresh', refresh); };
   }, [api]);
-  const sahi = !niftyOpen ? 'closed' : !health ? 'unknown' : !health.sahiPollingEnabled || health.sahiPaused || readPause?.manualPaused || readPause?.cooldownActive ? 'paused' : 'open';
-  const dhan = !dhanOpen ? 'closed' : !health ? 'unknown' : !health.dhan?.configured || health.dhan?.rateLimit?.cooldownActive || health.dhan?.planPaused ? 'paused' : 'open';
-  const dhanReason = health?.dhan?.rateLimit?.cooldownActive ? 'Dhan API cooldown' : health?.dhan?.planPaused ? 'Dhan plan paused' : 'Dhan credentials required';
+  const isOpen = niftyOpen || goldmOpen;
+  const status = !isOpen ? 'closed' : !health ? 'unknown' : !health.sahiPollingEnabled || health.sahiPaused || readPause?.manualPaused || readPause?.cooldownActive ? 'paused' : 'open';
   return <div className="sidebar-footer broker-status-footer">
-    {[['SAHI', sahi], ['Dhan', dhan]].map(([name, status]) => <div className="broker-status-row" key={name} title={`${name} · ${status}`}>
-      <i className={`broker-status-dot ${status}`} /><span>{name}</span><small>{status}</small>
-    </div>)}
-    {dhan === 'paused' && <div className="broker-status-reason"><span>{dhanReason}</span><button type="button" onClick={onReviewDhan}>Review GOLDM</button></div>}
+    <div className="broker-status-row" title={`SAHI · ${status}`}>
+      <i className={`broker-status-dot ${status}`} /><span>SAHI</span><small>{status}</small>
+    </div>
   </div>;
 }
