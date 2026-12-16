@@ -81,6 +81,8 @@
 @media(max-width:560px){.strategy-edit-modal{padding:16px}.strategy-edit-modal .paper-fields{grid-template-columns:minmax(0,1fr);gap:10px}.edit-plan-actions{grid-template-columns:1fr}.strategy-edit-modal .live-key-label{grid-template-columns:1fr}.strategy-edit-modal>p{margin-right:16px}}
 
 .paper-layout>.live-timeline{grid-column:1/-1;margin-top:0}
+.goldm-monitor-right-column{display:grid;gap:14px;align-content:start;min-width:0}
+.goldm-monitor-right-column>.live-timeline{margin-top:0}
 
 .broker-attention-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
 .attention-broker-column{display:flex;flex-direction:column;gap:14px;min-width:0}
