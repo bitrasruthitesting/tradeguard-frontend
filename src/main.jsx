@@ -331,6 +331,13 @@ function App() {
   const navigate = value => { setTab(value); if(window.innerWidth <= 640){ setSidebarCollapsed(true); try { localStorage.setItem('trade-guardian-sidebar-collapsed', 'true'); } catch {} } };
   const goldmMonitorEvents = goldmMonitorStatus?.snapshot?.run?.events || [];
   const latestGoldmDiagnostic = [...goldmMonitorEvents].reverse().find(event => event.type === 'NO_TRADE_DIAGNOSTIC')?.message;
+  const goldmRecommendation = goldmMonitorStatus?.snapshot?.recommendation;
+  const goldmToastHeading = goldmMonitorStatus?.state === 'PAUSED' ? 'Monitoring paused'
+    : goldmMonitorStatus?.state === 'STALE' ? 'Market data is stale'
+    : goldmMonitorStatus?.state === 'OUTSIDE_SESSION' ? 'Outside GOLDM session'
+    : goldmRecommendation?.state === 'NO_TRADE' ? 'No entry signal · keep monitoring'
+    : goldmRecommendation?.nextStep?.startsWith('Manual SAHI action:') ? 'Manual order review suggested'
+    : String(goldmRecommendation?.state || goldmMonitorStatus?.state || 'MONITORING').replaceAll('_',' ');
   const goldmMonitorMessage = goldmMonitorStatus?.state === 'PAUSED' ? 'SAHI market-data reads are paused. Resume them to continue GOLDM monitoring.'
     : goldmMonitorStatus?.state === 'OUTSIDE_SESSION' ? 'Monitoring remains active. SAHI market-data checks resume at the next GOLDM session.'
     : goldmMonitorStatus?.state === 'STALE' ? 'No successful SAHI market-data refresh for over 90 seconds. Check backend logs.'
@@ -358,7 +365,7 @@ function App() {
       </div>    </main>
     {editing&&<ProtectionModal position={editing} onClose={()=>setEditing(null)} onSave={saveProtection}/>}
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
-    {goldmMonitorStatus?.active&&<div className={`global-monitor-toast ${['ERROR','PAUSED','STALE'].includes(goldmMonitorStatus.state)||goldmMonitorStatus.statusError?'attention':''}`} role="status"><span className="global-monitor-dot"/><span className="global-monitor-copy"><b>GOLDM SAHI monitor · {String(goldmMonitorStatus.state||'MONITORING').replaceAll('_',' ')}</b><span>{goldmMonitorMessage}</span><small>{goldmMonitorStatus.state==="MONITORING"?<>Market-data polling every {goldmPollSeconds(goldmMonitorStatus)} seconds</>:goldmMonitorStatus.state==="PAUSED"?"SAHI market-data polling is paused":goldmMonitorStatus.state==="OUTSIDE_SESSION"?"Polling resumes during GOLDM market hours":"Check the timestamp for the latest attempt"}</small></span><time>Last refresh · {goldmMonitorStatus.lastAttemptAt?new Date(goldmMonitorStatus.lastAttemptAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Waiting for first refresh'}</time></div>}
+    {goldmMonitorStatus?.active&&<div className={`global-monitor-toast ${['ERROR','PAUSED','STALE'].includes(goldmMonitorStatus.state)||goldmMonitorStatus.statusError?'attention':''}`} role="status"><span className="global-monitor-dot"/><span className="global-monitor-copy"><span className="global-monitor-heading"><b>GOLDM SAHI · {goldmToastHeading}</b><time>Last refresh · {goldmMonitorStatus.lastAttemptAt?new Date(goldmMonitorStatus.lastAttemptAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Waiting for first refresh'}</time></span><span className="global-monitor-message">{goldmMonitorMessage}</span><small>{goldmMonitorStatus.state==="MONITORING"?<>Next market-data check in about {goldmPollSeconds(goldmMonitorStatus)} seconds</>:goldmMonitorStatus.state==="PAUSED"?"SAHI market-data polling is paused":goldmMonitorStatus.state==="OUTSIDE_SESSION"?"Polling resumes during GOLDM market hours":"Check the monitor for current data status"}</small></span></div>}
     {dhanAlertToast&&<div className={`global-alert-toast ${dhanAlertToast.severity==='critical'?'critical':''}`} role="alert"><span className="global-alert-icon"><CircleAlert size={18}/></span><span className="global-alert-copy"><span className="global-alert-label">DHAN · {dhanAlertToast.severity==='critical'?'URGENT':dhanAlertToast.severity==='warning'?'RISK ALERT':'ORDER UPDATE'}</span><b>{dhanAlertToast.title}</b><span>{dhanAlertToast.detail}</span></span><button className="global-alert-review" type="button" onClick={()=>navigate('dhanDashboard')}>Review alerts</button><button className="global-alert-dismiss" type="button" aria-label="Dismiss alert" onClick={()=>setDhanAlertToast(null)}>×</button></div>}
   </div>;
 }
