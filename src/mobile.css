@@ -478,13 +478,13 @@ button {
    an off-canvas drawer and uses the full-width layout above. */
 @media (min-width: 641px) {
   .app-shell.sidebar-collapsed .sidebar {
-    width: 148px;
-    padding-right: 10px;
-    padding-left: 10px;
+    width: 124px;
+    padding-right: 8px;
+    padding-left: 8px;
   }
 
   .app-shell.sidebar-collapsed .main {
-    margin-left: 148px;
+    margin-left: 124px;
   }
 
   .app-shell.sidebar-collapsed .sidebar-gift-status {
