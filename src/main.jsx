@@ -1,5 +1,6 @@
 import SahiAttention from './SahiAttention';
 import BrokerStatus from './BrokerStatus';
+import SahiStatisticsView from './SahiStatistics';
 import { isOrderTimelineEvent } from './orderTimeline';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -441,9 +442,13 @@ function SahiAccountOverview() {
 }
 
 function SahiStatistics() {
-  return <div className="paper-layout sahi-workspace-layout"><SahiAccountOverview/></div>;
+  return <SahiStatisticsView/>;
 }
 function PaperTrading() {
+  return <div className="paper-backtest-grid"><PaperBacktestMarket market="NIFTY"/><PaperBacktestMarket market="GOLDM"/></div>;
+}
+
+function PaperBacktestMarket({market}) {
   const [catalog, setCatalog] = useState({ contracts: [], expiries: [], archived: false, message: '' });
   const [runs, setRuns] = useState([]);
   const [run, setRun] = useState(null);
@@ -452,10 +457,9 @@ function PaperTrading() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState(() => emptyPaperForm('NIFTY', todayIST()));
+  const [form, setForm] = useState(() => emptyPaperForm(market, todayIST()));
   const [storageLoadedKey, setStorageLoadedKey] = useState('');
   const paperStorageKey = `${form.underlying}:${form.date}`;
-  const dayRef = useRef(todayIST());
   useEffect(() => {
     let active=true;setStorageLoadedKey('');
     const load=async()=>{try{
@@ -476,25 +480,6 @@ function PaperTrading() {
     return()=>{active=false;};
   },[form.underlying,form.date]);
   useEffect(()=>{if(storageLoadedKey!==paperStorageKey||!hasStrategyInputs(form))return;const timer=setTimeout(()=>storageResponse(saveStoredInput('paper',form.underlying,form.date,form)).then(()=>setError('')).catch(error=>setError(`Strategy inputs were not saved to MongoDB: ${error.message}`)),500);return()=>clearTimeout(timer);},[form,storageLoadedKey,paperStorageKey]);
-  useEffect(() => {
-    let timer;
-    const scheduleMidnightReset = () => {
-      const midnightToday = new Date(`${todayIST()}T00:00:00+05:30`).getTime();
-      const nextMidnight = midnightToday + 24 * 60 * 60 * 1000;
-      timer = setTimeout(() => {
-        const nextDay = todayIST();
-        if (nextDay !== dayRef.current) {
-          dayRef.current = nextDay;
-          setForm(current => emptyPaperForm(current.underlying, nextDay));
-          setRun(null);
-          setError('');
-        }
-        scheduleMidnightReset();
-      }, Math.max(1000, nextMidnight - Date.now() + 100));
-    };
-    scheduleMidnightReset();
-    return () => clearTimeout(timer);
-  }, []);
   useEffect(() => {
     let mounted = true;
     setCatalogLoading(true);
@@ -537,14 +522,13 @@ function PaperTrading() {
     return () => { mounted = false; };
   }, [form.underlying, form.date, form.expiry, catalog.archived]);
   useEffect(() => {
-    fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns((saved.runs || []).filter(item => item.underlying !== 'GOLD'))).catch(() => {});
-  }, []);
+    fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns((saved.runs || []).filter(item => (item.underlying || 'NIFTY') === market))).catch(() => {});
+  }, [market]);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
   const atmStrike = nearestStrike(available, form.expiry, catalog.spotReference?.price);
   const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
   const chosen = available.find(item => Number(item.strike) === Number(form.strike));
   const update = (key, value) => setForm(old => ({ ...old, [key]: value }));
-  const changeUnderlying = value => setForm(emptyPaperForm(value, form.date));
   const changeDate = value => { setForm(emptyPaperForm(form.underlying, value)); setRun(null); setError(''); };
   const resetCurrentInputs = async () => {
     if (!window.confirm(`Reset saved ${form.underlying} inputs for ${form.date}? Other dates and markets will be kept.`)) return;
@@ -591,13 +575,12 @@ function PaperTrading() {
   };
   const statusLabel = value => String(value || '').replaceAll('_', ' ');
   const riskEstimate = run?.events?.find(item => item.type === 'TRADE_RISK_ESTIMATE');
-  return <div className="paper-layout">
+  return <div className="paper-backtest-market">
     <section className="panel paper-form-panel">
       <div className="panel-heading"><div><div className="eyebrow">HISTORICAL REPLAY · SIMULATED ONLY</div><h2>{form.underlying === 'NIFTY' ? 'Nifty' : form.underlying === 'GOLDM' ? 'Gold Mini' : 'Gold'} option backtest</h2></div><span className="engine-state paper-state">NO BROKER ORDERS</span></div>
-      <p className="paper-intro">Replays SAHI’s completed 5-minute candles for the selected date. Inputs are saved in this browser separately for each market and replay date, including older dates. A new date starts with its own blank inputs; reset clears only the selected market/date.</p>
+      <p className="paper-intro">Replays SAHI’s completed 5-minute candles. Inputs save automatically to your database, separately for this market and replay date; returning to a date restores its values.</p>
       <form onSubmit={runBacktest}>
         <div className="paper-fields">
-          <label>Market<select value={form.underlying} onChange={e => changeUnderlying(e.target.value)} disabled={catalogLoading}><option value="NIFTY">NIFTY</option><option value="GOLDM">GOLDM · Gold Mini · MCX</option></select></label>
           <label>Backtest date<input type="date" value={form.date} max={todayIST()} onChange={e => changeDate(e.target.value)} required/></label>
           <label>Option expiry<select value={form.expiry} onChange={e => changeExpiry(e.target.value)} required disabled={catalogLoading||!catalog.archived}><option value="">{catalogLoading?'Loading date contracts…':'Select expiry'}</option>{catalog.expiries.map(expiry => <option value={expiry} key={expiry}>{expiry}</option>)}</select></label>
           <label>{form.underlying === 'NIFTY' ? 'NIFTY strike' : 'GOLDM option strike'}<select value={form.strike} onChange={e => changeStrike(e.target.value)} required disabled={catalogLoading||!strikeOptions.length}><option value="">{strikeOptions.length?'Select strike':form.underlying === 'GOLDM' && form.expiry && !catalog.spotReference ? catalog.spotMessage?.startsWith('Loading') ? 'Loading Gold Mini ATM strikes…' : 'GOLDM reference unavailable' : `No ${form.underlying} strikes for this date`}</option>{strikeOptions.map(strike => {const indexDistance = strikeOptions.indexOf(atmStrike) - strikeOptions.indexOf(strike); const label = strike === atmStrike ? '· ATM' : indexDistance > 0 ? `· ITM for CE / OTM for PE (${indexDistance} step${indexDistance===1?'':'s'})` : `· OTM for CE / ITM for PE (${Math.abs(indexDistance)} step${Math.abs(indexDistance)===1?'':'s'})`; return <option value={strike} key={strike}>{Number(strike).toLocaleString('en-IN')} {label}</option>;})}</select><small>{form.underlying === 'NIFTY' ? catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} NIFTY spot close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'The selected date’s NIFTY spot reference is not available yet.' : catalog.spotReference ? `Five strikes centered on ${time(catalog.spotReference.timestamp)} GOLDM futures close ₹${catalog.spotReference.price.toLocaleString('en-IN')}.` : catalog.spotMessage || 'Load the selected expiry’s GOLDM futures price to locate ATM.'}</small></label>
