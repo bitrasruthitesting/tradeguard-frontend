@@ -459,7 +459,7 @@ function PaperTrading() {
   useEffect(() => {
     let active=true;setStorageLoadedKey('');
     const load=async()=>{try{
-      const body=await storageResponse(await fetch(storageInputUrl('paper',form.underlying,form.date),{headers:storageHeaders()}));
+      const body=await storageResponse(await privateFetch(storageInputUrl('paper',form.underlying,form.date),{headers:storageHeaders()}));
       if(!active)return;
       if(body?.input)setForm({...emptyPaperForm(form.underlying,form.date),...body.input,underlying:form.underlying,date:form.date,targets:restoreTargets(body.input.targets,emptyPaperForm(form.underlying,form.date).targets)});
       else {

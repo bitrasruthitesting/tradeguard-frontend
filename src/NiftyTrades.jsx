@@ -61,7 +61,7 @@ function NiftyTrades() {
     setBusy(true); setError('');
     try {
       const query = new URLSearchParams(range);
-      const response = await fetch(`${API}/api/storage/nifty-trades?${query}`, { headers: dataHeaders(), signal });
+      const response = await fetch(`${API}/api/storage/nifty-trades?${query}`, { headers: dataHeaders(), credentials: 'include', signal });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `NIFTY order history request failed (HTTP ${response.status}).`);
       setData(body);
