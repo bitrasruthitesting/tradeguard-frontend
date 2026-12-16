@@ -472,3 +472,72 @@ button {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Keep the compact desktop/tablet rail informative instead of reducing its
+   market and broker status to unlabeled dots. On phones the sidebar remains
+   an off-canvas drawer and uses the full-width layout above. */
+@media (min-width: 641px) {
+  .app-shell.sidebar-collapsed .sidebar {
+    width: 148px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .app-shell.sidebar-collapsed .main {
+    margin-left: 148px;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar-gift-status {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr);
+    justify-content: initial;
+    gap: 5px 8px;
+    margin: 0 2px;
+    padding: 11px 4px;
+    border-top: 1px solid #1a2c37;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar .sidebar-gift-status > span:nth-child(2) {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar .sidebar-gift-quote {
+    display: grid;
+    grid-column: 2;
+    grid-row: 2;
+    justify-items: start;
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar-gift-quote small {
+    white-space: normal;
+    line-height: 1.35;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar-footer.broker-status-footer {
+    height: auto;
+    min-height: 0;
+    margin: 6px 5px 0;
+    padding-top: 10px;
+    gap: 0;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar .broker-status-row {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    justify-content: initial;
+    gap: 7px;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar .broker-status-row span {
+    display: inline;
+  }
+
+  .app-shell.sidebar-collapsed .sidebar .broker-status-row small {
+    display: block;
+    font-size: 8px;
+  }
+}
