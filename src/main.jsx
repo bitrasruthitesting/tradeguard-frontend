@@ -347,7 +347,7 @@ function App() {
       <div className="side-label">WORKSPACE</div>
       <button className={`nav-item ${tab==='dashboard'?'selected':''}`} onClick={()=>navigate('dashboard')} title="SAHI dashboard"><Home size={17}/><span>Dashboard</span></button>
       <button className={`nav-item ${tab==='niftyLiveSahi'?'selected':''}`} onClick={()=>navigate('niftyLiveSahi')} title="NIFTY live strategy through SAHI"><Radio size={17}/><span>NIFTY Live · SAHI</span></button>
-      <button className={`nav-item ${tab==='goldmMonitorSahi'?'selected':''}`} onClick={()=>navigate('goldmMonitorSahi')} title="GOLDM live monitor through SAHI"><Radio size={17}/><span>GOLDM Live · SAHI</span></button>
+      <button className={`nav-item ${tab==='goldmMonitorSahi'?'selected':''}`} onClick={()=>navigate('goldmMonitorSahi')} title="GOLDM live monitor through SAHI"><Coins size={17}/><span>GOLDM Live · SAHI</span></button>
       <button className={`nav-item ${tab==='backtest'?'selected':''}`} onClick={()=>navigate('backtest')} title="Backtest strategy"><Activity size={17}/><span>Backtest</span></button>
       <button className={`nav-item ${tab==='statistics'?'selected':''}`} onClick={()=>navigate('statistics')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
       <div className="side-spacer"/>
