@@ -350,8 +350,8 @@ function App() {
       <button className={`nav-item ${tab==='goldmMonitorSahi'?'selected':''}`} onClick={()=>navigate('goldmMonitorSahi')} title="GOLDM live monitor through SAHI"><Radio size={17}/><span>GOLDM Live · SAHI</span></button>
       <button className={`nav-item ${tab==='backtest'?'selected':''}`} onClick={()=>navigate('backtest')} title="Backtest strategy"><Activity size={17}/><span>Backtest</span></button>
       <button className={`nav-item ${tab==='statistics'?'selected':''}`} onClick={()=>navigate('statistics')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
-      <div className="sidebar-gift-status" title="NSE IX market hours; live data feed is not connected"><span className={`broker-status-dot ${giftNiftyLive?.marketState==='OPEN'?'open':giftNiftyLive?.marketState==='CLOSED'?'closed':'unknown'}`}/><span>GIFT Nifty</span><small>{giftNiftyLive?.marketState==='OPEN'?'Open · feed unavailable':giftNiftyLive?.marketState==='CLOSED'?'Closed':'Checking'}</small></div>
       <div className="side-spacer"/>
+      <div className="sidebar-gift-status" title="GIFT Nifty market status"><span className={`broker-status-dot ${giftNiftyLive?.marketState==='OPEN'?'open':giftNiftyLive?.marketState==='CLOSED'?'closed':'unknown'}`}/><span>GIFT Nifty</span><small>{giftNiftyLive?.marketState==='OPEN'?'Open':giftNiftyLive?.marketState==='CLOSED'?'Closed':'Checking'}</small></div>
       <BrokerStatus api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} goldmOpen={goldmSessionOpenNow()}/>
     </aside>
     {!sidebarCollapsed&&<button className="mobile-nav-scrim" aria-label="Close navigation menu" onClick={()=>{setSidebarCollapsed(true);try{localStorage.setItem('trade-guardian-sidebar-collapsed','true');}catch{}}}/>}
