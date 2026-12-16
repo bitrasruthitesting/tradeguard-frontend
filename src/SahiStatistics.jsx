@@ -10,6 +10,7 @@ const timeLabel = value => value ? new Date(value).toLocaleString('en-IN', { tim
 const plusDays = (date, count) => { const result = new Date(`${date}T00:00:00Z`); result.setUTCDate(result.getUTCDate() + count); return result.toISOString().slice(0, 10); };
 const mondayOf = date => { const day = new Date(`${date}T00:00:00Z`).getUTCDay(); return plusDays(date, -((day + 6) % 7)); };
 const monthOf = date => `${date.slice(0, 7)}-01`;
+const ORDER_PAGE_SIZE = 10;
 const orderStatus = order => String(order.status || 'UNKNOWN').replaceAll('_', ' ');
 const sideLabel = side => ['B', 'BUY'].includes(String(side).toUpperCase()) ? 'BUY' : ['S', 'SELL'].includes(String(side).toUpperCase()) ? 'SELL' : side || '—';
 
@@ -47,6 +48,7 @@ export default function SahiStatistics() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [orderPage, setOrderPage] = useState(1);
   const today = todayIST();
   const from = plusDays(today, -Number(daysBack));
 
@@ -82,7 +84,7 @@ export default function SahiStatistics() {
   const openOrders = data?.openOrders || [];
   const openPnl = openPositions.some(item => item.openPnl == null) ? null : openPositions.reduce((sum, item) => sum + Number(item.openPnl || 0), 0);
   const chartData = useMemo(() => aggregateDays(days, grain), [days, grain]);
-  const dailyRows = days.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 14);
+  const dailyRows = days.slice().sort((a, b) => b.date.localeCompare(a.date));
   const realizedByOrder = new Map();
   for (const match of matches) {
     const item = realizedByOrder.get(match.exitOrderId) || { pnl: 0, quantity: 0 };
@@ -91,8 +93,13 @@ export default function SahiStatistics() {
     realizedByOrder.set(match.exitOrderId, item);
   }
   const recentOrders = (data?.orders || []).map(order => ({ ...order, realizedPnl: realizedByOrder.get(order.orderId)?.pnl || 0, realizedQty: realizedByOrder.get(order.orderId)?.quantity || 0 }));
+  const orderPageCount = Math.max(1, Math.ceil(recentOrders.length / ORDER_PAGE_SIZE));
+  const activeOrderPage = Math.min(orderPage, orderPageCount);
+  const visibleOrders = recentOrders.slice((activeOrderPage - 1) * ORDER_PAGE_SIZE, activeOrderPage * ORDER_PAGE_SIZE);
   const bestDay = days.length ? days.reduce((best, item) => Number(item.realizedPnl) > Number(best.realizedPnl) ? item : best, days[0]) : null;
   const worstDay = days.length ? days.reduce((worst, item) => Number(item.realizedPnl) < Number(worst.realizedPnl) ? item : worst, days[0]) : null;
+
+  useEffect(() => { setOrderPage(1); }, [market, daysBack]);
 
   return <div className="sahi-stats-page">
     <div className="sahi-stats-heading">
@@ -144,7 +151,7 @@ export default function SahiStatistics() {
     </div>
 
     <section className="panel stats-panel"><div className="panel-heading"><div><div className="eyebrow">SAHI ORDER BOOK · SAVED HISTORY</div><h2>Orders and fills · {recentOrders.length}</h2></div></div>
-      {recentOrders.length ? <div className="stats-table-scroll"><table><thead><tr><th>TIME</th><th>MARKET</th><th>CONTRACT</th><th>SIDE</th><th>STATUS</th><th>FILLED / QTY</th><th>AVG FILL</th><th>REALIZED GROSS</th><th>ORDER ID</th></tr></thead><tbody>{recentOrders.slice(0,100).map((order,index)=><tr key={order.orderId || index}><td>{timeLabel(order.orderTime)}</td><td>{order.market || (order.symbol?.startsWith('GOLDM') ? 'GOLDM' : 'NIFTY')}</td><td>{order.symbol}</td><td>{sideLabel(order.side)}</td><td><span className={`stats-order-status ${/REJECT|CANCEL|EXPIRE/i.test(order.status) ? 'bad' : Number(order.filledQty) > 0 ? 'filled' : ''}`}>{order.status}</span></td><td>{order.filledQty} / {order.qty}</td><td>{money(order.avgPriceInr)}</td><td className={Number(order.realizedPnl || 0) >= 0 ? 'positive' : 'negative'}>{Number(order.realizedQty) ? money(order.realizedPnl) : '—'}</td><td>{order.orderId}</td></tr>)}</tbody></table></div> : <div className="stats-empty"><b>No historical orders are saved yet</b><span>New SAHI order snapshots are collected while the supported market session is open. Older orders may be unavailable if SAHI no longer returns them.</span></div>}
+      {recentOrders.length ? <><div className="stats-table-scroll"><table><thead><tr><th>TIME</th><th>MARKET</th><th>CONTRACT</th><th>SIDE</th><th>STATUS</th><th>FILLED / QTY</th><th>AVG FILL</th><th>REALIZED GROSS</th><th>ORDER ID</th></tr></thead><tbody>{visibleOrders.map((order,index)=><tr key={order.orderId || index}><td>{timeLabel(order.orderTime)}</td><td>{order.market || (order.symbol?.startsWith('GOLDM') ? 'GOLDM' : 'NIFTY')}</td><td>{order.symbol}</td><td>{sideLabel(order.side)}</td><td><span className={`stats-order-status ${/REJECT|CANCEL|EXPIRE/i.test(order.status) ? 'bad' : Number(order.filledQty) > 0 ? 'filled' : ''}`}>{order.status}</span></td><td>{order.filledQty} / {order.qty}</td><td>{money(order.avgPriceInr)}</td><td className={Number(order.realizedPnl || 0) >= 0 ? 'positive' : 'negative'}>{Number(order.realizedQty) ? money(order.realizedPnl) : '—'}</td><td>{order.orderId}</td></tr>)}</tbody></table></div><div className="stats-pagination"><button type="button" onClick={() => setOrderPage(page => Math.max(1, page - 1))} disabled={activeOrderPage <= 1}>Previous</button><span>Page {activeOrderPage} of {orderPageCount} · {recentOrders.length} orders</span><button type="button" onClick={() => setOrderPage(page => Math.min(orderPageCount, page + 1))} disabled={activeOrderPage >= orderPageCount}>Next</button></div></> : <div className="stats-empty"><b>No historical orders are saved yet</b><span>New SAHI order snapshots are collected while the supported market session is open. Older orders may be unavailable if SAHI no longer returns them.</span></div>}
       <div className="stats-small-note">History shown from {dateLabel(from)} to {dateLabel(today)}{busy ? ' · refreshing…' : ''}. Closed P&amp;L is gross and estimated from fills; use SAHI statements for official net P&amp;L and charges.</div>
     </section>
   </div>;
