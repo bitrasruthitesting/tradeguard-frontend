@@ -171,6 +171,7 @@ function App() {
   const [alertToast, setAlertToast] = useState(null);
   const [brokerAlerts, setBrokerAlerts] = useState([]);
   const [goldmMonitorStatus, setGoldmMonitorStatus] = useState(null);
+  const [giftNiftyLive, setGiftNiftyLive] = useState(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [sahiAlertToast, setSahiAlertToast] = useState(null);
   const [now, setNow] = useState(Date.now());
@@ -232,6 +233,15 @@ function App() {
     refresh();
     return () => { active = false; clearTimeout(timer); };
   }, [authState, ownerCsrf, goldmMonitorStatus?.active]);
+  useEffect(() => {
+    let active = true; let timer;
+    const refresh = async () => {
+      try { const response = await fetch(`${API}/api/gift-nifty/live`, { cache: 'no-store' }); const body = await response.json(); if (active && response.ok) setGiftNiftyLive(body); }
+      catch { if (active) setGiftNiftyLive({ marketState: 'UNKNOWN', feedStatus: 'UNAVAILABLE' }); }
+      finally { if (active) timer = setTimeout(refresh, 30000); }
+    };
+    refresh(); return () => { active = false; clearTimeout(timer); };
+  }, []);
   const signInOwner = async event => {
     event.preventDefault(); setOwnerBusy(true); setAuthError('');
     try {
@@ -340,6 +350,7 @@ function App() {
       <button className={`nav-item ${tab==='goldmMonitorSahi'?'selected':''}`} onClick={()=>navigate('goldmMonitorSahi')} title="GOLDM live monitor through SAHI"><Radio size={17}/><span>GOLDM Live · SAHI</span></button>
       <button className={`nav-item ${tab==='backtest'?'selected':''}`} onClick={()=>navigate('backtest')} title="Backtest strategy"><Activity size={17}/><span>Backtest</span></button>
       <button className={`nav-item ${tab==='statistics'?'selected':''}`} onClick={()=>navigate('statistics')} title="Trading statistics"><TrendingUp size={17}/><span>Statistics</span></button>
+      <div className="sidebar-gift-status" title="NSE IX market hours; live data feed is not connected"><span className={`broker-status-dot ${giftNiftyLive?.marketState==='OPEN'?'open':giftNiftyLive?.marketState==='CLOSED'?'closed':'unknown'}`}/><span>GIFT Nifty</span><small>{giftNiftyLive?.marketState==='OPEN'?'Open · feed unavailable':giftNiftyLive?.marketState==='CLOSED'?'Closed':'Checking'}</small></div>
       <div className="side-spacer"/>
       <BrokerStatus api={API} readPause={readPause} niftyOpen={niftySessionOpenNow()} goldmOpen={goldmSessionOpenNow()}/>
     </aside>
@@ -456,6 +467,8 @@ function PaperBacktestMarket({market}) {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveKey, setArchiveKey] = useState('');
+  const [giftImport, setGiftImport] = useState(null);
+  const [giftImportBusy, setGiftImportBusy] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => emptyPaperForm(market, todayIST()));
   const [storageLoadedKey, setStorageLoadedKey] = useState('');
@@ -524,6 +537,16 @@ function PaperBacktestMarket({market}) {
   useEffect(() => {
     fetch(`${API}/api/paper/runs`).then(r => r.json()).then(saved => setRuns((saved.runs || []).filter(item => (item.underlying || 'NIFTY') === market))).catch(() => {});
   }, [market]);
+  useEffect(() => {
+    let active = true;
+    setGiftImport(null);
+    if (market !== 'NIFTY' || form.underlying !== 'NIFTY') return () => { active = false; };
+    privateFetch(`${API}/api/paper/gift-nifty/${encodeURIComponent(form.date)}`, { headers: storageHeaders(), cache: 'no-store' })
+      .then(response => response.json().then(body => ({ response, body })))
+      .then(({ response, body }) => { if (active && response.ok) setGiftImport(body); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [form.date, form.underlying, market]);
   const available = catalog.contracts.filter(item => item.expiry === form.expiry);
   const atmStrike = nearestStrike(available, form.expiry, catalog.spotReference?.price);
   const strikeOptions = strikesNearAtm(catalog.contracts, form.expiry, catalog.spotReference?.price);
@@ -563,6 +586,18 @@ function PaperBacktestMarket({market}) {
     } catch (e) { setError(e.message); }
     finally { setArchiveBusy(false); event.target.value = ''; }
   };
+  const uploadGiftCsv = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setGiftImportBusy(true); setError('');
+    try {
+      const response = await privateFetch(`${API}/api/paper/gift-nifty/${encodeURIComponent(form.date)}`, { method: 'PUT', headers: { ...storageHeaders(), 'content-type': 'text/csv' }, body: await file.text() });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Could not save the GIFT Nifty CSV.');
+      setGiftImport({ ...body, uploaded: true });
+    } catch (e) { setError(e.message); }
+    finally { setGiftImportBusy(false); event.target.value = ''; }
+  };
   const runBacktest = async event => {
     event.preventDefault(); setBusy(true); setError(''); setRun(null);
     try {
@@ -593,6 +628,7 @@ function PaperBacktestMarket({market}) {
         {!catalogLoading&&catalog.archived&&catalog.exactSnapshot!==false&&<div className="catalog-status">Contract dropdown is loaded from the SAHI scrip master for {catalog.catalogDate}.</div>}
         {!catalogLoading&&catalog.archived&&catalog.exactSnapshot===false&&<div className="catalog-status">No exact scrip snapshot was saved for {form.date}. Showing unexpired contracts from the nearest saved SAHI master ({catalog.catalogDate}); the backtest will still request candles for {form.date} and stop if they are unavailable.</div>}
         {!catalogLoading&&!catalog.archived&&<div className="catalog-missing"><b>No archived contract list for {form.date}.</b><span>{catalog.message || 'Import the SAHI scrip-master CSV saved for that trading date to show its expired contracts.'}</span><label className="archive-key-label">Archive import key<input type="password" value={archiveKey} onChange={e=>setArchiveKey(e.target.value)} autoComplete="off" placeholder="Set by the backend administrator"/></label><label className="archive-file-label">{archiveBusy?'Importing scrip master…':'Import that date’s SAHI instruments CSV'}<input type="file" accept=".csv,text/csv" onChange={uploadArchive} disabled={archiveBusy}/></label></div>}
+        {market==='NIFTY'&&form.underlying==='NIFTY'&&<div className="gift-upload-card"><div><b>GIFT NIFTY · HISTORICAL 5-MINUTE DATA</b><span>{giftImport?.uploaded ? `${giftImport.symbol||'GIFT NIFTY'} · ${giftImport.candleCount} candles saved for ${form.date}` : `No CSV saved for ${form.date}`}</span><small>{giftImport?.alignedNiftySessionCandles != null ? `${giftImport.alignedNiftySessionCandles} candles overlap NIFTY cash hours.` : 'Upload one date at a time. Evening bars are not treated as same-day NIFTY-session data.'}</small></div><label className="table-action">{giftImportBusy?'Saving CSV…':'Upload GIFT 5-minute CSV'}<input type="file" accept=".csv,text/csv" onChange={uploadGiftCsv} disabled={giftImportBusy}/></label></div>}
         {error&&<div className="form-error paper-error">{error}</div>}
         <button className="table-action paper-reset-button" type="button" onClick={resetCurrentInputs}>Reset this market and date’s inputs</button>
         <button className="primary-button" disabled={busy||catalogLoading||!catalog.archived||!form.expiry}>{busy?'Loading candles and replaying…':'Run paper backtest'} <Activity size={15}/></button>
@@ -602,14 +638,19 @@ function PaperBacktestMarket({market}) {
       <div className="panel-heading"><div><div className="eyebrow">RESULT</div><h2>{run ? statusLabel(run.status) : 'Today’s replay'}</h2></div>{run&&<span className={`paper-pnl ${run.grossPnl>=0?'positive':'negative'}`}>{money(run.grossPnl)}</span>}</div>
       {run ? <>
         <div className="paper-summary"><div><span>CONTRACT</span><b>{run.underlying || 'NIFTY'} {run.expiry} {Number(run.strike).toLocaleString('en-IN')} · {run.ce} / {run.pe}</b></div><div><span>CANDLES</span><b>{run.candleCount} aligned 5m bars</b></div><div><span>LOTS</span><b>{run.requestedLots} × {run.lotSize} units</b></div><div><span>PRICE MULTIPLIER</span><b>{run.priceMultiplier ?? 1}×</b></div><div><span>ENTRY</span><b>{run.entry?`${run.entry.optionType} @ ₹${run.entry.price.toFixed(2)}`:'—'}</b></div>{riskEstimate&&<div><span>EST. LOSS TO INITIAL STOP</span><b className="negative">{money(riskEstimate.risk)}</b></div>}<div><span>EXIT</span><b>{run.exit?`${run.exit.reason.replaceAll('_',' ')} @ ₹${run.exit.price.toFixed(2)}`:'—'}</b></div></div>
-        {run.riskOverlayStudy&&<section className="paper-risk-study"><div className="eyebrow">NIFTY CROSS-MARKET EARLY EXIT · PAPER ONLY</div><b>{run.riskOverlayStudy.status==='COMPLETE'?'Compare candidate confirmations':run.riskOverlayStudy.status==='NOT_APPLICABLE'?'Not used for this market':'Comparison unavailable'}</b><p>{run.riskOverlayStudy.status==='COMPLETE'?run.riskOverlayStudy.peerRule:run.riskOverlayStudy.message}</p>{run.riskOverlayStudy.status==='COMPLETE'?<><div className="paper-risk-study-scroll"><table><thead><tr><th>MODEL</th><th>ADVERSE NIFTY MOVE</th><th>LOSS TRIGGER</th><th>PEER CONFIRM</th><th>EARLY EXITS</th><th>GROSS P&amp;L</th><th>MAX DRAWDOWN</th></tr></thead><tbody><tr><td>Current strategy</td><td>—</td><td>—</td><td>—</td><td>0</td><td className={run.riskOverlayStudy.baseline.grossPnl>=0?'positive':'negative'}>{money(run.riskOverlayStudy.baseline.grossPnl)}</td><td>{money(run.riskOverlayStudy.baseline.maxDrawdown)}</td></tr>{run.riskOverlayStudy.scenarios.map(scenario=><tr key={`${scenario.minMoveBps}-${scenario.lossFraction}`}><td>{scenario.minMoveBps} bps · {Math.round(scenario.lossFraction*100)}% loss</td><td>{(scenario.minMoveBps/100).toFixed(2)}%</td><td>{money(scenario.lossThresholdInr)}</td><td>{scenario.peersRequired} of 3</td><td>{scenario.earlyExits}</td><td className={scenario.grossPnl>=0?'positive':'negative'}>{money(scenario.grossPnl)} <small>({scenario.pnlChangeVsBaseline>=0?'+':''}{money(scenario.pnlChangeVsBaseline)})</small></td><td>{money(scenario.maxDrawdown)}</td></tr>)}</tbody></table></div>{run.riskOverlayStudy.scenarios.map(scenario=><details key={`exits-${scenario.minMoveBps}-${scenario.lossFraction}`}><summary>{scenario.minMoveBps} bps · {Math.round(scenario.lossFraction*100)}% loss · {scenario.exits.length} simulated early exit{scenario.exits.length===1?'':'s'}</summary>{scenario.exits.length?scenario.exits.map((exit,index)=><div className="paper-risk-exit" key={`${exit.timestamp}-${index}`}><time>{time(exit.timestamp)} · {money(exit.pnl)}</time><span>{exit.message}</span></div>):<small>No early-exit condition triggered on this replay.</small>}</details>)}</>:null}{(() => { const gift = run.riskOverlayStudy.giftNiftyContext; if (!gift) return null; const available = gift.status === 'AVAILABLE' || gift.status === 'CACHED'; return <div className={`gift-nifty-context ${available ? 'available' : 'unavailable'}`}><div className="gift-nifty-heading"><b>GIFT NIFTY · {available ? 'PRIOR SESSION CONTEXT' : 'DATA UNAVAILABLE'}</b><span>{gift.reportDate ? `${gift.reportDate} · ${gift.contract}` : gift.message}</span></div>{available && <div className="gift-nifty-values"><span>PREV CLOSE <b>{gift.previousClose?.toFixed(2) ?? '—'}</b></span><span>OPEN <b>{gift.open?.toFixed(2) ?? '—'}</b></span><span>HIGH / LOW <b>{gift.high?.toFixed(2) ?? '—'} / {gift.low?.toFixed(2) ?? '—'}</b></span><span>CLOSE <b>{gift.close?.toFixed(2) ?? '—'}</b></span><span>CHANGE <b className={(gift.netChange ?? 0) >= 0 ? 'positive' : 'negative'}>{gift.netChange == null ? '—' : `${gift.netChange >= 0 ? '+' : ''}${gift.netChange.toFixed(2)} (${gift.changePercent?.toFixed(3) ?? '—'}%)`}</b></span><span>VOLUME / OI <b>{gift.volume?.toLocaleString('en-IN') ?? '—'} / {gift.openInterest?.toLocaleString('en-IN') ?? '—'}</b></span></div>}<small>Official NSE IX daily futures report, cached as compact JSON. This is previous-session context only, not intraday candles, and it does not trigger an early exit.</small></div>})()}
-<small>Paper comparison only; live orders and live exit logic are unchanged. SAHI supplies completed 5-minute NIFTY, Bank Nifty, Sensex and Fin Nifty candles for the tested scenarios.</small></section>}
+        <GiftNiftyReplayInfo gift={run.giftNiftyContext}/>
         <div className="paper-events">{(run.events||[]).length?run.events.map((item,index)=><div className="paper-event" key={`${item.timestamp||'x'}-${index}`}><time>{item.timestamp?<><span>{time(item.timestamp)} candle</span><small>close {time(item.timestamp+5*60_000)}</small></>:'—'}</time><b>{statusLabel(item.type)}</b><span>{item.message}{item.pnl!=null?` · ${money(item.pnl)}`:''}</span></div>):<div className="paper-event"><time>—</time><b>NO TRADE DETAILS</b><span>{run.status==='NO_TRADE'?'This saved run has no diagnostic message. Run it again after updating the backend to see why no entry qualified.':'No event details were saved for this run.'}</span></div>}</div>
         <small className="paper-footnote">Each event shows the candle start and its 5-minute close time. The initial stop is checked intrabar; breakeven protection and structural trails apply from following candles. OHLC bars cannot reveal exact intrabar price order, so ambiguous initial stop/target candles use stop-first handling. Same-signal re-entry can repeat while the breakout remains valid and another target is ahead; every entry repeats the risk checks. Gross simulated P&amp;L excludes brokerage, taxes and slippage.</small>
       </> : <div className="empty"><div className="empty-icon"><Activity size={20}/></div><b>Enter your levels to replay the session</b><span>Choose NIFTY or GOLDM (Gold Mini), then select a date, expiry and strike and enter High, Low and targets.</span></div>}
       <div className="paper-history"><div className="eyebrow">RECENT PAPER RUNS</div>{runs.length?runs.slice(0,6).map(item=><button key={item.id} onClick={()=>setRun(item)}><span>{item.date} · {item.underlying || 'NIFTY'} {item.strike} · {statusLabel(item.status)}</span><b className={item.grossPnl>=0?'positive':'negative'}>{money(item.grossPnl)}</b></button>):<span className="paper-empty-history">Saved backtests will appear here.</span>}</div>
     </section>
   </div>;
+}
+
+function GiftNiftyReplayInfo({gift}) {
+  if (!gift) return null;
+  const tone = gift.status === 'ALIGNED' ? 'available' : 'unavailable';
+  return <section className={`gift-nifty-context ${tone}`}><div className="gift-nifty-heading"><b>GIFT NIFTY · {gift.status === 'ALIGNED' ? 'CSV ALIGNED' : gift.status === 'OUTSIDE_SESSION' ? 'OUTSIDE NIFTY SESSION' : 'NO CSV'}</b><span>{gift.symbol || 'NIFTY1! · NSEIX'}{gift.uploadedAt ? ` · saved ${time(gift.uploadedAt)}` : ''}</span></div><p>{gift.message}</p><small>GIFT candles are saved for this replay date and checked for timestamp alignment. They are not used to change entries or exits, so the backtest stays on the same rules as live.</small></section>;
 }
 
 function LiveActivityTimeline({title,history=[],ordersOnly=false,readOnlyMonitor=false}) {
