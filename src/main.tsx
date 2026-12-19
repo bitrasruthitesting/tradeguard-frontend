@@ -188,7 +188,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Slippage per unit · ₹<input type="number" min="0" step="0.01" value={form.slippage} onChange={event => update('slippage', event.target.value)} /></label>
         <label>Maximum trades in this replay<input type="number" min="1" max="20" step="1" value={form.maxTrades} onChange={event => update('maxTrades', event.target.value)} /></label>
       </div>
-      <div className="risk-note"><ShieldCheck size={15} /> Replay caps: NIFTY ₹3,000/trade · GOLDM ₹1,000/trade · ₹5,000 loss per replay day. Daily losses are not yet aggregated across separate NIFTY and GOLDM replays. Costs and slippage use the estimates entered above.</div>
+      <div className="risk-note"><ShieldCheck size={15} /> Entries are not blocked by estimated per-trade or daily rupee-loss caps. Open trades are managed by the configured Low stop, opposite-leg recovery, targets and trailing rules. The maximum-trades setting still applies. Costs and slippage use the estimates entered above.</div>
       {status && <div className="status-note">{status}</div>}{error && <div className="inline-error">{error}</div>}
       <button className="primary-button" disabled={busy}>{busy ? 'Running replay…' : `Run ${market} paper backtest`}</button>
     </form>
