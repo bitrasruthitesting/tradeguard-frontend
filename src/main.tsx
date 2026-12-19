@@ -1,0 +1,212 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Activity, BookOpen, ChartNoAxesCombined, CircleDollarSign, Database, LockKeyhole, LogOut, ShieldCheck } from 'lucide-react';
+import './styles.css';
+
+const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : 'https://api.nifty-dashboard.in');
+const MARKETS = ['NIFTY', 'GOLDM'];
+const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const csrfHeaders = () => ({ 'content-type': 'application/json', 'X-App-CSRF': sessionStorage.getItem('tg-csrf-token') || '' });
+const money = (value: unknown) => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₹${Math.abs(Number(value)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const toPaise = (value: unknown) => Math.round(Number(value) * 100);
+
+async function request(path: string, options: RequestInit = {}): Promise<any> {
+  const response = await fetch(`${API}${path}`, { ...options, credentials: 'include', cache: 'no-store' });
+  let body: any = {};
+  try { body = await response.json(); } catch { /* response may be empty */ }
+  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  return body;
+}
+
+function parseCsv(text: string, candleSize: string) {
+  const rows = text.trim().split(/\r?\n/).map(line => line.split(',').map(cell => cell.trim()));
+  if (rows.length < 2) throw new Error('The CSV needs a header and at least one candle row.');
+  const headers = rows.shift().map(value => value.toLowerCase().replaceAll(' ', '_'));
+  const index = names => names.map(name => headers.indexOf(name)).find(value => value >= 0);
+  const timeIndex = index(['timestamp', 'datetime', 'date_time', 'time', 'date']);
+  const openIndex = index(['open', 'o']); const highIndex = index(['high', 'h']); const lowIndex = index(['low', 'l']); const closeIndex = index(['close', 'c']); const volumeIndex = index(['volume', 'vol', 'v']); const oiIndex = index(['open_interest', 'oi']);
+  if ([timeIndex, openIndex, highIndex, lowIndex, closeIndex].some(value => value == null)) throw new Error('CSV headers must include timestamp, open, high, low and close. Prices are rupees.');
+  const parseTime = value => {
+    if (/^\d{10,13}$/.test(value)) { const raw = Number(value); return raw < 1e12 ? raw * 1000 : raw; }
+    if (/^\d{4}-\d{2}-\d{2}([ T].*)?$/.test(value)) return Date.parse(`${value.replace(' ', 'T')}${/[zZ]|[+-]\d\d:\d\d$/.test(value) ? '' : '+05:30'}`);
+    const match = /^(\d{2})[/-](\d{2})[/-](\d{4})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+    if (match) return Date.parse(`${match[3]}-${match[2]}-${match[1]}T${match[4]}:${match[5]}:${match[6] || '00'}+05:30`);
+    return NaN;
+  };
+  const intervalMs = (Number.parseInt(candleSize, 10) * (candleSize.endsWith('h') ? 60 : 1)) * 60000;
+  return rows.filter(row => row.length >= headers.length).map(row => {
+    const timestamp = parseTime(row[timeIndex]);
+    const prices = [openIndex, highIndex, lowIndex, closeIndex].map(field => toPaise(row[field]));
+    const volume = volumeIndex == null || row[volumeIndex] === '' ? 0 : Number(row[volumeIndex]);
+    const oi = oiIndex == null || row[oiIndex] === '' ? null : Number(row[oiIndex]);
+    if (!Number.isSafeInteger(timestamp) || timestamp % intervalMs !== 0 || prices.some(value => !Number.isSafeInteger(value)) || !Number.isFinite(volume)) throw new Error('CSV has an invalid or misaligned timestamp, OHLC price, or volume.');
+    return [...[timestamp], ...prices, volume, ...(oi == null ? [] : [oi])];
+  });
+}
+
+function AuthGate({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState(null); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { request('/api/auth/session').then(value => { if (value.csrfToken) sessionStorage.setItem('tg-csrf-token', value.csrfToken); setSession(value); }).catch(reason => setSession({ configured: false, error: reason.message })); }, []);
+  const login = async event => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { const value = await request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) }); sessionStorage.setItem('tg-csrf-token', value.csrfToken); setSession({ authenticated: true, configured: true }); }
+    catch (reason) { setError(reason.message); } finally { setBusy(false); }
+  };
+  if (!session) return <div className="auth-shell"><div className="auth-card"><div className="eyebrow">TRADE GUARDIAN</div><h1>Connecting to workspace…</h1></div></div>;
+  if (session.configured === false) return <div className="auth-shell"><div className="auth-card"><LockKeyhole /><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Sign-in is not configured</h1><p>Set APP_OWNER_PASSWORD and APP_SESSION_SECRET on the backend, then restart the API.</p><div className="inline-error">{session.error || 'Owner authentication is unavailable.'}</div></div></div>;
+  if (session.authenticated) return children;
+  return <div className="auth-shell"><form className="auth-card" onSubmit={login}><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Trade Guardian</h1><p>Sign in to use saved strategy inputs and private replay reports.</p><label>Owner password<input autoComplete="current-password" type="password" value={password} onChange={event => setPassword(event.target.value)} required /></label>{error && <div className="inline-error">{error}</div>}<button className="primary-button" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form></div>;
+}
+
+function MarketBacktest({ market, onFinished }: { market: string; onFinished?: () => void }) {
+  const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', maxTrades: '1' });
+  const [catalog, setCatalog] = useState(null); const [sourceMode, setSourceMode] = useState('sahi'); const [ceFile, setCeFile] = useState(null); const [peFile, setPeFile] = useState(null);
+  const [result, setResult] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [status, setStatus] = useState('');
+  const update = (key, value) => setForm(current => ({ ...current, [key]: value }));
+  const selectedContract = useMemo(() => catalog?.contracts?.find(item => item.expiry === form.expiry && String(item.strike) === String(form.strike)) || null, [catalog, form.expiry, form.strike]);
+
+  useEffect(() => {
+    let active = true;
+    request(`/api/storage/inputs?scope=paper&market=${market}&date=${form.date}`).then(({ input }) => {
+      if (!active || !input) return;
+      setForm(current => ({ ...current, ...input, targets: Array.isArray(input.targets) ? input.targets : current.targets }));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [market, form.date]);
+
+  useEffect(() => {
+    if (!selectedContract) return;
+    const meta = selectedContract.CE;
+    setForm(current => ({ ...current, lotSize: String(meta.lotSize), tickSize: (meta.tickSizePaise / 100).toFixed(2), priceMultiplier: String(meta.priceMultiplier) }));
+  }, [selectedContract]);
+
+  const loadContracts = async () => {
+    setBusy(true); setError(''); setStatus('Loading the daily instrument master…');
+    try {
+      const data = await request(`/api/market/contracts?market=${market}`);
+      setCatalog(data);
+      if (!data.contracts.length) throw new Error(`No CE/PE option pairs for ${market} were found in the current SAHI instrument master.`);
+      const expiry = data.expiries[0]; const pair = data.contracts.find(item => item.expiry === expiry);
+      setForm(current => ({ ...current, expiry, strike: String(pair.strike), lotSize: String(pair.CE.lotSize), tickSize: (pair.CE.tickSizePaise / 100).toFixed(2), priceMultiplier: String(pair.CE.priceMultiplier) }));
+      setStatus(`Loaded ${data.contracts.length} paired strikes from the ${data.masterDate} instrument master.`);
+    } catch (reason) { setError(reason.message); setStatus(''); } finally { setBusy(false); }
+  };
+
+  const fileCandles = async file => {
+    if (!file) throw new Error(`Select the ${file === ceFile ? 'CE' : 'PE'} CSV file.`);
+    return parseCsv(await file.text(), form.candleSize);
+  };
+
+  const fetchCandles = async (contract, side, date) => {
+    const from = Date.parse(`${date}T00:00:00+05:30`); const to = Date.parse(`${date}T23:59:59+05:30`);
+    return request(`/api/market/candles?instrumentId=${contract[side].id}&size=${form.candleSize}&from=${from}&to=${to}`);
+  };
+
+  const run = async event => {
+    event.preventDefault(); setBusy(true); setError(''); setResult(null); setStatus('Validating inputs and loading completed candles…');
+    try {
+      if (!form.high || !form.low || form.targets.slice(0, 6).some(value => !value)) throw new Error('Enter High, Low and all six required targets.');
+      if (sourceMode === 'sahi' && !selectedContract) throw new Error('Load the SAHI contract list and select an expiry/strike first.');
+      const inputToSave = { ...form };
+      await request('/api/storage/inputs', { method: 'PUT', headers: csrfHeaders(), body: JSON.stringify({ scope: 'paper', market, date: form.date, input: inputToSave }) });
+      let ceCandles; let peCandles;
+      if (sourceMode === 'sahi') {
+        const [ce, pe] = await Promise.all([fetchCandles(selectedContract, 'CE', form.date), fetchCandles(selectedContract, 'PE', form.date)]);
+        ceCandles = ce.candles; peCandles = pe.candles;
+      } else {
+        if (!ceFile || !peFile) throw new Error('Choose both CE and PE candle CSV files.');
+        [ceCandles, peCandles] = await Promise.all([fileCandles(ceFile), fileCandles(peFile)]);
+      }
+      setStatus(`Loaded ${ceCandles.length} CE and ${peCandles.length} PE candle rows. Running paper replay…`);
+      const config = {
+        market, candleSize: form.candleSize, lots: Number(form.lots), lotSize: Number(form.lotSize), tickSizePaise: toPaise(form.tickSize), priceMultiplier: Number(form.priceMultiplier),
+        highPaise: toPaise(form.high), lowPaise: toPaise(form.low), targetsPaise: form.targets.map(value => value === '' ? null : toPaise(value)),
+        estimatedRoundTripCostsInr: Number(form.charges || 0), slippagePaisePerUnit: toPaise(form.slippage || 0), maxTradesPerDay: Number(form.maxTrades || 1),
+        stopLimitOffsetPaise: 50, alreadyAboveHighOffsetPaise: 500, oppositeRecoveryPaise: 200
+      };
+      const response = await request('/api/paper/backtest', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: sourceMode === 'sahi' ? 'SAHI' : 'uploaded', date: form.date, config, ceCandles, peCandles }) });
+      setResult(response.result); setStatus(response.persisted ? 'Replay complete · result saved to database.' : 'Replay complete · database is not connected, so this result is not persisted.'); onFinished?.();
+    } catch (reason) { setError(reason.message); setStatus(''); } finally { setBusy(false); }
+  };
+
+  const expiries = catalog?.expiries || [];
+  const strikes = catalog?.contracts?.filter(item => item.expiry === form.expiry) || [];
+  return <section className="panel backtest-panel">
+    <div className="panel-heading"><div><div className="eyebrow">{market} PAPER REPLAY</div><h2>{market === 'NIFTY' ? 'Nifty' : 'Gold Mini'} backtest</h2></div><span className="mode-tag">NO BROKER ORDERS</span></div>
+    <form onSubmit={run}>
+      <div className="form-grid">
+        <label>Replay date<input type="date" value={form.date} onChange={event => update('date', event.target.value)} required /></label>
+        <label>Candle interval<select value={form.candleSize} onChange={event => update('candleSize', event.target.value)}>{['1m', '3m', '5m', '15m', '30m', '1h'].map(size => <option key={size}>{size}</option>)}</select></label>
+        <label>Expiry<select value={form.expiry} onChange={event => update('expiry', event.target.value)}><option value="">Load contracts first</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
+        <label>Strike<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">Select strike</option>{strikes.map(contract => <option key={contract.strike} value={contract.strike}>{contract.strike}</option>)}</select></label>
+      </div>
+      <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
+      {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading…' : 'Load SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
+      {selectedContract && sourceMode === 'sahi' && <div className="contract-note">CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
+      <div className="level-heading"><div className="eyebrow">STRATEGY INPUTS · PRICES IN RUPEES</div><span>6 required targets · T7 optional</span></div>
+      <div className="form-grid two-col">
+        <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
+        <label>Low hard stop<input inputMode="decimal" value={form.low} onChange={event => update('low', event.target.value)} placeholder="e.g. 147.00" /></label>
+        {form.targets.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update('targets', form.targets.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}
+      </div>
+      <div className="form-grid form-grid-risk">
+        <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /></label>
+        <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={event => update('lotSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
+        <label>Contract multiplier<input type="number" min="0.0001" step="any" value={form.priceMultiplier} onChange={event => update('priceMultiplier', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
+        <label>Tick size · ₹<input type="number" min="0.01" step="0.01" value={form.tickSize} onChange={event => update('tickSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
+        <label>Estimated round-trip charges · ₹<input type="number" min="0" step="0.01" value={form.charges} onChange={event => update('charges', event.target.value)} placeholder="Enter broker/tax estimate" /></label>
+        <label>Slippage per unit · ₹<input type="number" min="0" step="0.01" value={form.slippage} onChange={event => update('slippage', event.target.value)} /></label>
+        <label>Maximum trades in this replay<input type="number" min="1" max="20" step="1" value={form.maxTrades} onChange={event => update('maxTrades', event.target.value)} /></label>
+      </div>
+      <div className="risk-note"><ShieldCheck size={15} /> Replay caps: NIFTY ₹3,000/trade · GOLDM ₹1,000/trade · ₹5,000 loss per replay day. Daily losses are not yet aggregated across separate NIFTY and GOLDM replays. Costs and slippage use the estimates entered above.</div>
+      {status && <div className="status-note">{status}</div>}{error && <div className="inline-error">{error}</div>}
+      <button className="primary-button" disabled={busy}>{busy ? 'Running replay…' : `Run ${market} paper backtest`}</button>
+    </form>
+    {result && <div className="result-wrap">
+      <div className="result-heading"><div><div className="eyebrow">RESULT · {result.date} · {result.candleSize}</div><h3>{money(result.metrics.netPnlInr)} net estimated</h3></div><span>{result.metrics.trades} closed trade{result.metrics.trades === 1 ? '' : 's'}</span></div>
+      <div className="metric-grid"><Metric label="Win rate" value={`${result.metrics.winRatePct.toFixed(1)}%`} /><Metric label="Profit factor" value={result.metrics.profitFactor == null ? '—' : result.metrics.profitFactor.toFixed(2)} /><Metric label="Max drawdown" value={money(result.metrics.maxDrawdownInr)} /><Metric label="Max loss streak" value={result.metrics.maxConsecutiveLosses} /></div>
+      <div className="timeline-title">Replay timeline <span>{result.events.length} events · oldest first</span></div>
+      <ol className="event-list">{result.events.map((event, index) => <li key={`${event.timestamp}-${index}`}><time>{new Date(event.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time><b>{event.type.replaceAll('_', ' ')}</b><p>{event.message}</p></li>)}</ol>
+      <details className="assumptions"><summary>Data and fill assumptions</summary><p>{result.data.pairedCompletedCandles} aligned completed candles · {result.data.unmatchedCe} unmatched CE · {result.data.unmatchedPe} unmatched PE.</p>{result.assumptions.map(item => <p key={item}>{item}</p>)}</details>
+    </div>}
+  </section>;
+}
+
+function Metric({ label, value }: { label: string; value: React.ReactNode }) { return <div className="metric-card"><span>{label}</span><b>{value}</b></div>; }
+
+function App() {
+  const [page, setPage] = useState('backtest'); const [health, setHealth] = useState(null); const [runs, setRuns] = useState([]); const [healthError, setHealthError] = useState('');
+  const loadRuns = () => request('/api/paper/runs').then(body => setRuns(body.runs || [])).catch(reason => setHealthError(reason.message));
+  useEffect(() => { request('/api/health').then(setHealth).catch(reason => setHealthError(reason.message)); loadRuns(); }, []);
+  const logout = async () => { try { await request('/api/auth/logout', { method: 'POST', headers: csrfHeaders() }); } catch {} sessionStorage.removeItem('tg-csrf-token'); window.location.reload(); };
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand-mark"><Activity size={20} /></div><div className="brand-text"><b>TRADE GUARDIAN</b><span>PAPER FIRST REBUILD</span></div><nav>
+      <NavButton id="backtest" active={page} onClick={setPage} icon={<ChartNoAxesCombined size={17} />} label="Backtesting" />
+      <NavButton id="nifty" active={page} onClick={setPage} icon={<Activity size={17} />} label="Nifty Live Monitor" />
+      <NavButton id="goldm" active={page} onClick={setPage} icon={<CircleDollarSign size={17} />} label="GoldM Live Monitor" />
+      <NavButton id="discipline" active={page} onClick={setPage} icon={<ShieldCheck size={17} />} label="Discipline Guard" />
+      <NavButton id="journal" active={page} onClick={setPage} icon={<BookOpen size={17} />} label="Trading Journal" />
+      <NavButton id="settings" active={page} onClick={setPage} icon={<Database size={17} />} label="Strategy Settings" />
+    </nav><div className="side-bottom"><div className="connection-line"><i className={health?.marketData?.configured ? 'dot' : 'dot muted'} />SAHI market data <span>{health?.marketData?.configured ? 'configured' : 'not configured'}</span></div><div className="connection-line"><i className={health?.storage?.connected ? 'dot' : 'dot muted'} />MongoDB <span>{health?.storage?.connected ? 'connected' : 'offline'}</span></div><button className="logout-button" onClick={logout}><LogOut size={14} />Sign out</button></div></aside>
+    <main className="main-content"><header className="topbar"><div><div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div><h1>{({ backtest: 'Backtesting', nifty: 'Nifty Live Monitor', goldm: 'GoldM Live Monitor', discipline: 'Discipline Guard', journal: 'Trading Journal', settings: 'Strategy Settings' })[page]}</h1></div><span className="read-only-badge"><ShieldCheck size={14} /> LIVE ORDERS OFF</span></header>
+      {healthError && <div className="inline-error global-error">{healthError}</div>}
+      {page === 'backtest' && <div className="backtest-layout"><MarketBacktest market="NIFTY" onFinished={loadRuns} /><MarketBacktest market="GOLDM" onFinished={loadRuns} /></div>}
+      {['nifty', 'goldm'].includes(page) && <DisabledLive market={page === 'nifty' ? 'NIFTY' : 'GOLDM'} configured={health?.marketData?.configured} />}
+      {page === 'discipline' && <DisciplinePage />}
+      {page === 'settings' && <SettingsPage health={health} />}
+      {page === 'journal' && <JournalPage runs={runs} refresh={loadRuns} />}
+    </main>
+  </div>;
+}
+
+function NavButton({ id, active, onClick, icon, label }: { id: string; active: string; onClick: (id: string) => void; icon: React.ReactNode; label: string }) { return <button className={`nav-button ${active === id ? 'selected' : ''}`} onClick={() => onClick(id)}>{icon}<span>{label}</span></button>; }
+
+function DisabledLive({ market, configured }: { market: string; configured?: boolean }) { return <section className="panel disabled-panel"><div className="eyebrow">{market} LIVE MONITOR</div><h2>Live monitoring is not active</h2><p>The old broker integration was removed. This workspace is currently paper-only: it is not polling live candles, tracking positions or sending orders. The read-only market-data connection is {configured ? 'configured but not yet wired to a live-monitor worker' : 'not configured'}.</p><div className="risk-note"><ShieldCheck size={15} />No broker orders can be submitted, modified or cancelled from this page.</div></section>; }
+
+function DisciplinePage() { return <section className="panel disabled-panel"><div className="eyebrow">CAPITAL PROTECTION</div><h2>Risk guardrails active in paper replay</h2><div className="metric-grid discipline-metrics"><Metric label="NIFTY max loss / trade" value="₹3,000" /><Metric label="GOLDM max loss / trade" value="₹1,000" /><Metric label="Loss cap per replay day" value="₹5,000" /></div><p>The loss cap is applied within each replay. It does not combine separate NIFTY and GOLDM replays. Live trading, daily behavior tracking, lockouts and audible alerts are not enabled yet. The app will not recommend recovering losses with extra trades.</p></section>; }
+
+function SettingsPage({ health }: { health: any }) { return <section className="panel disabled-panel"><div className="eyebrow">SYSTEM CONFIGURATION</div><h2>Current rebuild settings</h2><div className="settings-list"><p><b>Default replay candle interval</b><span>5 minutes · configurable per replay</span></p><p><b>Entry rule</b><span>Completed candle range fully below Low; entry trigger at configured High</span></p><p><b>Already above High</b><span>Use completed entry-leg close + ₹5.00 as the trigger</span></p><p><b>Opposite-leg recovery</b><span>Low + ₹2.00 invalidates pending setup or exits position</span></p><p><b>Live execution</b><span>Disabled</span></p><p><b>SAHI market feed</b><span>{health?.marketData?.configured ? 'Read-only credentials configured' : 'Credentials not configured'}</span></p></div><p className="muted-copy">The stop/target trail profile, market-intelligence thresholds and live order behavior must be reviewed and paper-validated before live support is considered.</p></section>; }
+
+function JournalPage({ runs, refresh }: { runs: any[]; refresh: () => void }) { return <section className="panel disabled-panel"><div className="panel-heading"><div><div className="eyebrow">SAVED PAPER REPLAYS</div><h2>Trading journal</h2></div><button className="secondary-button compact" onClick={refresh}>Refresh</button></div>{runs.length ? <div className="run-list">{runs.map(run => <article key={run.id}><time>{run.date} · {run.market}</time><b>{money(run.metrics?.netPnlInr)} · {run.metrics?.trades || 0} trades</b><span>{run.strategyVersion} · {run.candleSize} · saved {run.createdAt ? new Date(run.createdAt).toLocaleString() : ''}</span></article>)}</div> : <p>No saved replay reports yet. Results appear here after a completed replay when the database is connected.</p>}</section>; }
+
+createRoot(document.getElementById('root')).render(<AuthGate><App /></AuthGate>);
