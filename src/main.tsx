@@ -14,7 +14,12 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
   const response = await fetch(`${API}${path}`, { ...options, credentials: 'include', cache: 'no-store' });
   let body: any = {};
   try { body = await response.json(); } catch { /* response may be empty */ }
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    if (response.status === 404 && path.startsWith('/api/market/contracts')) {
+      throw new Error('The running backend does not provide the SAHI contracts API yet. Deploy the updated backend, then reopen this page.');
+    }
+    throw new Error(body.error || `Request failed (${response.status}).`);
+  }
   return body;
 }
 
@@ -92,6 +97,8 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
     } catch (reason) { setError(reason.message); setStatus(''); } finally { setBusy(false); }
   };
 
+  useEffect(() => { loadContracts(); }, [market]);
+
   const fileCandles = async file => {
     if (!file) throw new Error(`Select the ${file === ceFile ? 'CE' : 'PE'} CSV file.`);
     return parseCsv(await file.text(), form.candleSize);
@@ -141,7 +148,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Strike<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">Select strike</option>{strikes.map(contract => <option key={contract.strike} value={contract.strike}>{contract.strike}</option>)}</select></label>
       </div>
       <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
-      {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading…' : 'Load SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
+      {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading contracts…' : 'Refresh SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
       {selectedContract && sourceMode === 'sahi' && <div className="contract-note">CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
       <div className="level-heading"><div className="eyebrow">STRATEGY INPUTS · PRICES IN RUPEES</div><span>6 required targets · T7 optional</span></div>
       <div className="form-grid two-col">
@@ -201,7 +208,51 @@ function App() {
 
 function NavButton({ id, active, onClick, icon, label }: { id: string; active: string; onClick: (id: string) => void; icon: React.ReactNode; label: string }) { return <button className={`nav-button ${active === id ? 'selected' : ''}`} onClick={() => onClick(id)}>{icon}<span>{label}</span></button>; }
 
-function DisabledLive({ market, configured }: { market: string; configured?: boolean }) { return <section className="panel disabled-panel"><div className="eyebrow">{market} LIVE MONITOR</div><h2>Live monitoring is not active</h2><p>The old broker integration was removed. This workspace is currently paper-only: it is not polling live candles, tracking positions or sending orders. The read-only market-data connection is {configured ? 'configured but not yet wired to a live-monitor worker' : 'not configured'}.</p><div className="risk-note"><ShieldCheck size={15} />No broker orders can be submitted, modified or cancelled from this page.</div></section>; }
+function DisabledLive({ market, configured }: { market: string; configured?: boolean }) {
+  const [catalog, setCatalog] = useState(null);
+  const [expiry, setExpiry] = useState('');
+  const [strike, setStrike] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    request(`/api/market/contracts?market=${market}`)
+      .then(data => {
+        if (!active) return;
+        setCatalog(data);
+        const firstExpiry = data.expiries?.[0] || '';
+        const firstContract = data.contracts?.find(item => item.expiry === firstExpiry);
+        setExpiry(firstExpiry);
+        setStrike(firstContract ? String(firstContract.strike) : '');
+      })
+      .catch(reason => { if (active) setError(reason.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [market]);
+
+  const expiryContracts = catalog?.contracts?.filter(item => item.expiry === expiry) || [];
+  const selected = expiryContracts.find(item => String(item.strike) === strike) || expiryContracts[0] || null;
+
+  return <section className="panel disabled-panel">
+    <div className="eyebrow">{market} LIVE MONITOR</div>
+    <h2>Live monitoring is not active</h2>
+    <p>The app loads the SAHI contract list automatically when this page opens. Live candle polling, position tracking and all broker order actions remain disabled.</p>
+    <div className="settings-list">
+      <p><b>SAHI settings</b><span>{configured === true ? 'Environment values detected' : configured === false ? 'Not configured' : 'Status unavailable from this backend'}</span></p>
+      <p><b>Contract master</b><span>{loading ? 'Loading automatically…' : catalog ? `${catalog.contracts.length} paired contracts · master ${catalog.masterDate}` : 'Not loaded'}</span></p>
+    </div>
+    {catalog?.contracts?.length > 0 && <div className="form-grid">
+      <label>Expiry<select value={expiry} onChange={event => { setExpiry(event.target.value); const first = catalog.contracts.find(item => item.expiry === event.target.value); setStrike(first ? String(first.strike) : ''); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label>Strike<select value={strike} onChange={event => setStrike(event.target.value)}>{expiryContracts.map(item => <option key={item.strike} value={item.strike}>{item.strike}</option>)}</select></label>
+    </div>}
+    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol}<br />Lot size · {selected.CE.lotSize} · tick ₹{(selected.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selected.CE.priceMultiplier}</div>}
+    {error && <div className="inline-error">{error}</div>}
+    <div className="risk-note"><ShieldCheck size={15} />No broker orders can be submitted, modified or cancelled from this page.</div>
+  </section>;
+}
 
 function DisciplinePage() { return <section className="panel disabled-panel"><div className="eyebrow">CAPITAL PROTECTION</div><h2>Risk guardrails active in paper replay</h2><div className="metric-grid discipline-metrics"><Metric label="NIFTY max loss / trade" value="₹3,000" /><Metric label="GOLDM max loss / trade" value="₹1,000" /><Metric label="Loss cap per replay day" value="₹5,000" /></div><p>The loss cap is applied within each replay. It does not combine separate NIFTY and GOLDM replays. Live trading, daily behavior tracking, lockouts and audible alerts are not enabled yet. The app will not recommend recovering losses with extra trades.</p></section>; }
 
