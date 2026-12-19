@@ -10,6 +10,21 @@ const csrfHeaders = () => ({ 'content-type': 'application/json', 'X-App-CSRF': s
 const money = (value: unknown) => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₹${Math.abs(Number(value)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const toPaise = (value: unknown) => Math.round(Number(value) * 100);
 
+function strikeWindow(contracts: any[] = [], expiry: string, referencePrice: number | null) {
+  const rows = contracts.filter(item => item.expiry === expiry).sort((a, b) => a.strike - b.strike);
+  if (!rows.length || !Number.isFinite(referencePrice)) return { rows: [], atmStrike: null, centerIndex: -1 };
+  const centerIndex = rows.reduce((best, item, index) => Math.abs(item.strike - referencePrice) < Math.abs(rows[best].strike - referencePrice) ? index : best, 0);
+  return { rows: rows.slice(Math.max(0, centerIndex - 2), centerIndex + 3), atmStrike: rows[centerIndex].strike, centerIndex };
+}
+
+function strikeLabel(item: any, view: { rows: any[]; atmStrike: number | null }) {
+  if (item.strike === view.atmStrike) return `${item.strike} · ATM`;
+  const distance = Math.abs(view.rows.findIndex(row => row.strike === item.strike) - view.rows.findIndex(row => row.strike === view.atmStrike));
+  return item.strike < (view.atmStrike ?? item.strike)
+    ? `${item.strike} · CE ${distance} ITM / PE ${distance} OTM`
+    : `${item.strike} · CE ${distance} OTM / PE ${distance} ITM`;
+}
+
 async function request(path: string, options: RequestInit = {}): Promise<any> {
   const response = await fetch(`${API}${path}`, { ...options, credentials: 'include', cache: 'no-store' });
   let body: any = {};
@@ -88,16 +103,24 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
   const loadContracts = async () => {
     setBusy(true); setError(''); setStatus('Loading the daily instrument master…');
     try {
-      const data = await request(`/api/market/contracts?market=${market}`);
+      const data = await request(`/api/market/contracts?market=${market}&date=${form.date}`);
       setCatalog(data);
       if (!data.contracts.length) throw new Error(`No CE/PE option pairs for ${market} were found in the current SAHI instrument master.`);
-      const expiry = data.expiries[0]; const pair = data.contracts.find(item => item.expiry === expiry);
+      const expiry = data.expiries[0];
+      const window = strikeWindow(data.contracts, expiry, data.atmReference);
+      if (!window.atmStrike) {
+        setForm(current => ({ ...current, expiry, strike: '' }));
+        setError(data.atmReferenceError || `SAHI did not return an underlying price to center the ${market} strikes around ATM.`);
+        setStatus(`Loaded contracts from the ${data.masterDate} instrument master; ATM reference unavailable.`);
+        return;
+      }
+      const pair = data.contracts.find(item => item.expiry === expiry && item.strike === window.atmStrike);
       setForm(current => ({ ...current, expiry, strike: String(pair.strike), lotSize: String(pair.CE.lotSize), tickSize: (pair.CE.tickSizePaise / 100).toFixed(2), priceMultiplier: String(pair.CE.priceMultiplier) }));
-      setStatus(`Loaded ${data.contracts.length} paired strikes from the ${data.masterDate} instrument master.`);
+      setStatus(`Loaded contracts · ATM ₹${data.atmReference.toLocaleString('en-IN')} · showing two strikes on each side.`);
     } catch (reason) { setError(reason.message); setStatus(''); } finally { setBusy(false); }
   };
 
-  useEffect(() => { loadContracts(); }, [market]);
+  useEffect(() => { loadContracts(); }, [market, form.date]);
 
   const fileCandles = async file => {
     if (!file) throw new Error(`Select the ${file === ceFile ? 'CE' : 'PE'} CSV file.`);
@@ -137,19 +160,19 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
   };
 
   const expiries = catalog?.expiries || [];
-  const strikes = catalog?.contracts?.filter(item => item.expiry === form.expiry) || [];
+  const strikes = strikeWindow(catalog?.contracts || [], form.expiry, catalog?.atmReference ?? null);
   return <section className="panel backtest-panel">
     <div className="panel-heading"><div><div className="eyebrow">{market} PAPER REPLAY</div><h2>{market === 'NIFTY' ? 'Nifty' : 'Gold Mini'} backtest</h2></div><span className="mode-tag">NO BROKER ORDERS</span></div>
     <form onSubmit={run}>
       <div className="form-grid">
         <label>Replay date<input type="date" value={form.date} onChange={event => update('date', event.target.value)} required /></label>
         <label>Candle interval<select value={form.candleSize} onChange={event => update('candleSize', event.target.value)}>{['1m', '3m', '5m', '15m', '30m', '1h'].map(size => <option key={size}>{size}</option>)}</select></label>
-        <label>Expiry<select value={form.expiry} onChange={event => update('expiry', event.target.value)}><option value="">Load contracts first</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
-        <label>Strike<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">Select strike</option>{strikes.map(contract => <option key={contract.strike} value={contract.strike}>{contract.strike}</option>)}</select></label>
+        <label>Expiry<select value={form.expiry} onChange={event => { const expiry = event.target.value; const window = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null); update('expiry', expiry); update('strike', window.atmStrike == null ? '' : String(window.atmStrike)); }}><option value="">Loading contracts…</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
+        <label>Strike · 2 ITM / ATM / 2 OTM<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">{catalog?.atmReference == null ? 'ATM reference unavailable' : 'Select a strike'}</option>{strikes.rows.map(contract => <option key={contract.strike} value={contract.strike}>{strikeLabel(contract, strikes)}</option>)}</select></label>
       </div>
       <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
       {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading contracts…' : 'Refresh SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
-      {selectedContract && sourceMode === 'sahi' && <div className="contract-note">CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
+      {selectedContract && sourceMode === 'sahi' && <div className="contract-note">ATM anchor · ₹{catalog.atmReference?.toLocaleString('en-IN')} from {catalog.atmReferenceSource === 'SAHI_5M_OPENING_CANDLE' ? 'the selected date’s first completed 5-minute underlying candle' : 'latest SAHI underlying quote'}<br/>CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
       <div className="level-heading"><div className="eyebrow">STRATEGY INPUTS · PRICES IN RUPEES</div><span>6 required targets · T7 optional</span></div>
       <div className="form-grid two-col">
         <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
@@ -224,31 +247,32 @@ function DisabledLive({ market, configured }: { market: string; configured?: boo
         if (!active) return;
         setCatalog(data);
         const firstExpiry = data.expiries?.[0] || '';
-        const firstContract = data.contracts?.find(item => item.expiry === firstExpiry);
+        const window = strikeWindow(data.contracts || [], firstExpiry, data.atmReference);
         setExpiry(firstExpiry);
-        setStrike(firstContract ? String(firstContract.strike) : '');
+        setStrike(window.atmStrike == null ? '' : String(window.atmStrike));
+        if (data.atmReference == null) setError(data.atmReferenceError || `SAHI did not return an underlying price to center ${market} strikes around ATM.`);
       })
       .catch(reason => { if (active) setError(reason.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [market]);
 
-  const expiryContracts = catalog?.contracts?.filter(item => item.expiry === expiry) || [];
-  const selected = expiryContracts.find(item => String(item.strike) === strike) || expiryContracts[0] || null;
+  const strikeChoices = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null);
+  const selected = strikeChoices.rows.find(item => String(item.strike) === strike) || null;
 
   return <section className="panel disabled-panel">
     <div className="eyebrow">{market} LIVE MONITOR</div>
     <h2>Live monitoring is not active</h2>
-    <p>The app loads the SAHI contract list automatically when this page opens. Live candle polling, position tracking and all broker order actions remain disabled.</p>
+    <p>The app loads the SAHI contract list and five strikes around ATM automatically when this page opens. Live candle polling, position tracking and all broker order actions remain disabled.</p>
     <div className="settings-list">
       <p><b>SAHI settings</b><span>{configured === true ? 'Environment values detected' : configured === false ? 'Not configured' : 'Status unavailable from this backend'}</span></p>
       <p><b>Contract master</b><span>{loading ? 'Loading automatically…' : catalog ? `${catalog.contracts.length} paired contracts · master ${catalog.masterDate}` : 'Not loaded'}</span></p>
     </div>
     {catalog?.contracts?.length > 0 && <div className="form-grid">
-      <label>Expiry<select value={expiry} onChange={event => { setExpiry(event.target.value); const first = catalog.contracts.find(item => item.expiry === event.target.value); setStrike(first ? String(first.strike) : ''); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
-      <label>Strike<select value={strike} onChange={event => setStrike(event.target.value)}>{expiryContracts.map(item => <option key={item.strike} value={item.strike}>{item.strike}</option>)}</select></label>
+      <label>Expiry<select value={expiry} onChange={event => { const nextExpiry = event.target.value; const window = strikeWindow(catalog.contracts, nextExpiry, catalog.atmReference); setExpiry(nextExpiry); setStrike(window.atmStrike == null ? '' : String(window.atmStrike)); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label>Strike · 2 ITM / ATM / 2 OTM<select value={strike} onChange={event => setStrike(event.target.value)}>{strikeChoices.rows.map(item => <option key={item.strike} value={item.strike}>{strikeLabel(item, strikeChoices)}</option>)}</select></label>
     </div>}
-    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol}<br />Lot size · {selected.CE.lotSize} · tick ₹{(selected.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selected.CE.priceMultiplier}</div>}
+    {selected && <div className="contract-note">ATM anchor · ₹{catalog.atmReference?.toLocaleString('en-IN')} from latest SAHI underlying quote<br />CE · {selected.CE.symbol} · PE · {selected.PE.symbol}<br />Lot size · {selected.CE.lotSize} · tick ₹{(selected.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selected.CE.priceMultiplier}</div>}
     {error && <div className="inline-error">{error}</div>}
     <div className="risk-note"><ShieldCheck size={15} />No broker orders can be submitted, modified or cancelled from this page.</div>
   </section>;
