@@ -186,6 +186,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       <div className="form-grid two-col">
         <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
         <label>Low level<input inputMode="decimal" value={form.low} onChange={event => update('low', event.target.value)} placeholder="e.g. 147.00" /></label>
+        <label>Lots<input type="number" min="1" max="100" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /><small>{UNITS_PER_LOT[market]} units per lot · {Number(form.lots || 1) * UNITS_PER_LOT[market]} units requested</small></label>
         {form.targets.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update('targets', form.targets.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}
       </div>
       <div className="form-grid form-grid-risk hidden-risk-controls" aria-hidden="true">
@@ -247,11 +248,12 @@ function NavButton({ id, active, onClick, icon, label }: { id: string; active: s
 
 function ReadOnlyMonitor({ market, configured }: { market: string; configured?: boolean }) {
   const [catalog, setCatalog] = useState(null); const [expiry, setExpiry] = useState(''); const [strike, setStrike] = useState('');
+  const [lots, setLots] = useState(1);
   const [savedInput, setSavedInput] = useState(null); const [result, setResult] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0);
   useEffect(() => {
     let active = true; const date = todayIST(); setLoading(true); setError('');
     Promise.all([request(`/api/market/contracts?market=${market}&date=${date}`), request(`/api/storage/inputs?scope=paper&market=${market}&date=${date}`)])
-      .then(([data, saved]) => { if (!active) return; setCatalog(data); setSavedInput(saved.input); const selectedExpiry = data.expiries?.includes(saved.input?.expiry) ? saved.input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(saved.input?.strike)) ? String(saved.input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
+      .then(([data, saved]) => { if (!active) return; setCatalog(data); setSavedInput(saved.input); setLots(Math.max(1, Number(saved.input?.lots || 1))); const selectedExpiry = data.expiries?.includes(saved.input?.expiry) ? saved.input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(saved.input?.strike)) ? String(saved.input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
       .catch(reason => { if (active) setError(reason.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [market]);
@@ -267,7 +269,7 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
         const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
         const savedTargets = savedInput.targets?.some(Boolean) ? savedInput.targets : (savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedInput.peTargets);
         const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
-        const config = { market, candleSize: '5m', lots: Number(savedInput.lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
+        const config = { market, candleSize: '5m', lots: Number(lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
           highPaise: toPaise(savedInput.high || savedInput.ceHigh || savedInput.peHigh), lowPaise: toPaise(savedInput.low || savedInput.ceLow || savedInput.peLow), targetsPaise: targetPrices(savedTargets),
           estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
@@ -275,14 +277,15 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
       } catch (reason) { if (active) setError(reason.message); }
     };
     refresh(); const timer = window.setInterval(refresh, 60_000); return () => { active = false; window.clearInterval(timer); };
-  }, [market, selected?.CE?.id, selected?.PE?.id, savedInput]);
+  }, [market, selected?.CE?.id, selected?.PE?.id, savedInput, lots]);
 
   const events = result?.events || []; const latestEvent = events[events.length - 1];
   return <section className="panel disabled-panel"><div className="eyebrow">{market} READ-ONLY LIVE SIGNAL MONITOR</div><h2>Shared strategy · completed SAHI 5-minute candles</h2>
     <p>This page replays today’s completed SAHI candles through the same engine and settings used by paper backtests, refreshing every minute. It only reports simulated signals and exits; it does not place or manage broker orders.</p>
     <div className="settings-list"><p><b>SAHI market data</b><span>{configured ? 'Configured · read-only' : 'Not configured'}</span></p><p><b>Today’s saved strategy</b><span>{savedInput ? 'Loaded from this market’s saved replay inputs' : 'No saved input for today'}</span></p><p><b>Monitor update</b><span>{lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : loading ? 'Loading…' : 'Waiting for first refresh'}</span></p><p><b>Latest engine state</b><span>{result?.events?.length ? (latestEvent?.type.replaceAll('_', ' ') || 'No event') : 'No completed-candle signal yet'}</span></p></div>
     {catalog?.contracts?.length > 0 && <div className="form-grid"><label>Expiry<select value={expiry} onChange={event => { const next = event.target.value; const nextWindow = strikeWindow(catalog.contracts, next, catalog.atmReference); setExpiry(next); setStrike(nextWindow.atmStrike == null ? '' : String(nextWindow.atmStrike)); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label><label>Strike · ATM ±2<select value={strike} onChange={event => setStrike(event.target.value)}>{strikeChoices.rows.map(item => <option key={item.strike} value={item.strike}>{strikeLabel(item, strikeChoices)}</option>)}</select></label></div>}
-    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol} · lot {selected.CE.lotSize}<br/>Entry rules: NIFTY +₹5 / GOLDM +₹20 if entry leg is already at/above its own High; +₹0.50 stop-limit gap. Levels come from today’s saved paper replay input.</div>}
+    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol} · lot {UNITS_PER_LOT[market]} units<br/>Entry rules: NIFTY +₹5 / GOLDM +₹20 if entry leg is already at/above its own High; +₹0.50 stop-limit gap. Levels come from today’s saved paper replay input.</div>}
+    <div className="form-grid live-lot-control"><label>Lots to monitor<input type="number" min="1" max="100" step="1" value={lots} onChange={event => setLots(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /></label><div className="lot-units-note"><b>{lots * UNITS_PER_LOT[market]} units</b><span>{UNITS_PER_LOT[market]} units per lot · monitor setting only</span></div></div>
     {!savedInput && !loading && <div className="inline-error">Save this market’s strategy levels in a paper replay for today before the monitor can evaluate signals.</div>}
     {latestEvent && <div className="status-note"><b>{latestEvent.type.replaceAll('_', ' ')}</b> · {latestEvent.message}</div>}
     {events.length > 1 && <details className="assumptions"><summary>Today’s shared-engine timeline · {events.length} events</summary><ol className="event-list">{events.slice(-20).reverse().map((event, index) => <li key={`${event.timestamp}-${index}`}><time>{new Date(event.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</time><b>{event.type.replaceAll('_', ' ')}</b><p>{event.message}</p></li>)}</ol></details>}
