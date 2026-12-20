@@ -250,17 +250,37 @@ function NavButton({ id, active, onClick, icon, label }: { id: string; active: s
 function ReadOnlyMonitor({ market, configured }: { market: string; configured?: boolean }) {
   const [catalog, setCatalog] = useState(null); const [expiry, setExpiry] = useState(''); const [strike, setStrike] = useState('');
   const [lots, setLots] = useState(1);
-  const [savedInput, setSavedInput] = useState(null); const [result, setResult] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0);
+  const [savedInput, setSavedInput] = useState(null); const [levels, setLevels] = useState({ ceHigh: '', ceLow: '', ceTargets: ['', '', '', '', '', '', ''], peHigh: '', peLow: '', peTargets: ['', '', '', '', '', '', ''] });
+  const [result, setResult] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0);
   const [armKey, setArmKey] = useState(''); const [armStatus, setArmStatus] = useState<any>(null); const [armBusy, setArmBusy] = useState(false); const [armMessage, setArmMessage] = useState('');
   useEffect(() => {
     let active = true; const date = todayIST(); setLoading(true); setError('');
     Promise.all([request(`/api/market/contracts?market=${market}&date=${date}`), request(`/api/storage/inputs?scope=paper&market=${market}&date=${date}`)])
-      .then(([data, saved]) => { if (!active) return; setCatalog(data); setSavedInput(saved.input); setLots(Math.max(1, Number(saved.input?.lots || 1))); const selectedExpiry = data.expiries?.includes(saved.input?.expiry) ? saved.input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(saved.input?.strike)) ? String(saved.input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
+      .then(([data, saved]) => { if (!active) return; const input = saved.input; setCatalog(data); setSavedInput(input); setLots(Math.max(1, Number(input?.lots || 1))); const fallbackTargets = input?.targets || input?.ceTargets || input?.peTargets || []; setLevels({ ceHigh: input?.ceHigh ?? input?.high ?? '', ceLow: input?.ceLow ?? input?.low ?? '', ceTargets: input?.ceTargets?.some(Boolean) ? input.ceTargets : fallbackTargets, peHigh: input?.peHigh ?? input?.high ?? '', peLow: input?.peLow ?? input?.low ?? '', peTargets: input?.peTargets?.some(Boolean) ? input.peTargets : fallbackTargets }); const selectedExpiry = data.expiries?.includes(input?.expiry) ? input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(input?.strike)) ? String(input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
       .catch(reason => { if (active) setError(reason.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [market]);
   const strikeChoices = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null);
   const selected = strikeChoices.rows.find(item => String(item.strike) === strike) || catalog?.contracts?.find(item => item.expiry === expiry && String(item.strike) === strike) || null;
+  const updateLevel = (key, value) => setLevels(current => ({ ...current, [key]: value }));
+  const updateTarget = (side, index, value) => setLevels(current => ({ ...current, [`${side}Targets`]: current[`${side}Targets`].map((item, targetIndex) => targetIndex === index ? value : item) }));
+  const strategyConfig = () => {
+    const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
+    const ceTargets = targetPrices(levels.ceTargets); const peTargets = targetPrices(levels.peTargets);
+    return { market, candleSize: '5m', lots: Number(lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier), highPaise: toPaise(levels.ceHigh), lowPaise: toPaise(levels.ceLow), targetsPaise: ceTargets,
+      legs: { CE: { highPaise: toPaise(levels.ceHigh), lowPaise: toPaise(levels.ceLow), targetsPaise: ceTargets }, PE: { highPaise: toPaise(levels.peHigh), lowPaise: toPaise(levels.peLow), targetsPaise: peTargets } },
+      estimatedRoundTripCostsInr: Number(savedInput?.charges || 0), slippagePaisePerUnit: toPaise(savedInput?.slippage || 0), spreadPaisePerUnit: toPaise(savedInput?.spread || 0), maxTradesPerDay: Number(savedInput?.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput?.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput?.cooldownBars || 2), minNetRewardRisk: Number(savedInput?.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
+  };
+  const inputIsValid = [levels.ceHigh, levels.ceLow, levels.peHigh, levels.peLow].every(value => value !== '' && Number.isFinite(Number(value))) && levels.ceTargets.slice(0, 6).every(value => value !== '' && Number.isFinite(Number(value))) && levels.peTargets.slice(0, 6).every(value => value !== '' && Number.isFinite(Number(value)));
+
+  const saveLiveInputs = async () => {
+    if (!inputIsValid || !expiry || !strike) { setArmMessage('Enter both legs’ High, Low and six targets, then choose an expiry and strike.'); return; }
+    setArmBusy(true); setArmMessage('');
+    const input = { date: todayIST(), candleSize: '5m', expiry, strike, lots: String(lots), high: levels.ceHigh, low: levels.ceLow, targets: levels.ceTargets, ceHigh: levels.ceHigh, ceLow: levels.ceLow, ceTargets: levels.ceTargets, peHigh: levels.peHigh, peLow: levels.peLow, peTargets: levels.peTargets };
+    try { await request('/api/storage/inputs', { method: 'PUT', headers: csrfHeaders(), body: JSON.stringify({ scope: 'paper', market, date: todayIST(), input }) }); setSavedInput(current => ({ ...current, ...input })); setArmMessage('Today’s live strategy inputs saved.'); }
+    catch (reason) { setArmMessage(reason.message); }
+    finally { setArmBusy(false); }
+  };
 
   const refreshExecutionStatus = async () => {
     try { setArmStatus(await request('/api/live/status')); } catch (reason) { setArmMessage(reason.message); }
@@ -268,17 +288,11 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   useEffect(() => { refreshExecutionStatus(); const timer = window.setInterval(refreshExecutionStatus, 15000); return () => window.clearInterval(timer); }, []);
 
   const armAutomaticExecution = async () => {
-    if (!selected || !savedInput) return;
+    if (!selected || !inputIsValid) { setArmMessage('Enter both legs’ High, Low and six targets before arming.'); return; }
+    if (!armKey) { setArmMessage('Enter today’s arm key to start automatic orders.'); return; }
     setArmBusy(true); setArmMessage('');
     try {
-      const fallbackTargets = savedInput.targets?.some(Boolean) ? savedInput.targets : (savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedInput.peTargets);
-      const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
-      const commonHigh = toPaise(savedInput.high || savedInput.ceHigh || savedInput.peHigh);
-      const commonLow = toPaise(savedInput.low || savedInput.ceLow || savedInput.peLow);
-      const commonTargets = targetPrices(fallbackTargets);
-      const config = { market, candleSize: '5m', lots: Number(lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier), highPaise: commonHigh, lowPaise: commonLow, targetsPaise: commonTargets,
-        legs: { CE: { highPaise: toPaise(savedInput.ceHigh || savedInput.high), lowPaise: toPaise(savedInput.ceLow || savedInput.low), targetsPaise: targetPrices(savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : fallbackTargets) }, PE: { highPaise: toPaise(savedInput.peHigh || savedInput.high), lowPaise: toPaise(savedInput.peLow || savedInput.low), targetsPaise: targetPrices(savedInput.peTargets?.some(Boolean) ? savedInput.peTargets : fallbackTargets) } },
-        estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
+      const config = strategyConfig();
       const body = await request('/api/live/arm', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ key: armKey, plan: { market, config, contract: selected } }) });
       setArmMessage(body.plan?.message || 'Live execution armed.'); setArmKey(''); await refreshExecutionStatus();
     } catch (reason) { setArmMessage(reason.message); }
@@ -292,35 +306,30 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   };
 
   useEffect(() => {
-    if (!selected || !savedInput) return undefined;
+    if (!selected || !inputIsValid) return undefined;
     let active = true;
     const refresh = async () => {
       try {
         const date = todayIST(); const from = Date.parse(`${date}T00:00:00+05:30`); const to = Date.now();
         const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
-        const savedTargets = savedInput.targets?.some(Boolean) ? savedInput.targets : (savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedInput.peTargets);
-        const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
-        const config = { market, candleSize: '5m', lots: Number(lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
-          highPaise: toPaise(savedInput.high || savedInput.ceHigh || savedInput.peHigh), lowPaise: toPaise(savedInput.low || savedInput.ceLow || savedInput.peLow), targetsPaise: targetPrices(savedTargets),
-          legs: { CE: { highPaise: toPaise(savedInput.ceHigh || savedInput.high), lowPaise: toPaise(savedInput.ceLow || savedInput.low), targetsPaise: targetPrices(savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedTargets) }, PE: { highPaise: toPaise(savedInput.peHigh || savedInput.high), lowPaise: toPaise(savedInput.peLow || savedInput.low), targetsPaise: targetPrices(savedInput.peTargets?.some(Boolean) ? savedInput.peTargets : savedTargets) } },
-          estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
+        const config = strategyConfig();
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
         if (active) { setResult(body.result); setLastUpdated(Date.now()); setError(''); }
       } catch (reason) { if (active) setError(reason.message); }
     };
     refresh(); const timer = window.setInterval(refresh, 60_000); return () => { active = false; window.clearInterval(timer); };
-  }, [market, selected?.CE?.id, selected?.PE?.id, savedInput, lots]);
+  }, [market, selected?.CE?.id, selected?.PE?.id, inputIsValid, levels, lots]);
 
   const events = result?.events || []; const latestEvent = events[events.length - 1];
   const executionPlan = armStatus?.plans?.find((item: any) => item.market === market);
-  return <section className="panel disabled-panel"><div className="eyebrow">{market} LIVE STRATEGY MONITOR</div><h2>Shared strategy · completed SAHI 5-minute candles</h2>
-    <p>This page uses today’s strategy levels with the same shared engine as backtesting. Live orders require an armed plan and backend order-write permission; SAHI fills and positions are reconciled before stop/exit handling.</p>
-    <div className="settings-list"><p><b>SAHI market feed</b><span>{configured ? 'Configured' : 'Not configured'}</span></p><p><b>Today’s saved strategy</b><span>{savedInput ? 'Loaded from this market’s saved replay inputs' : 'No saved input for today'}</span></p><p><b>Live plan</b><span>{executionPlan ? `${executionPlan.state}: ${executionPlan.message}` : (armStatus?.arm?.armed ? 'Arm is active; this market has no plan' : 'Disarmed')}</span></p><p><b>Monitor update</b><span>{lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : loading ? 'Loading…' : 'Waiting for first refresh'}</span></p><p><b>Latest engine state</b><span>{result?.events?.length ? (latestEvent?.type.replaceAll('_', ' ') || 'No event') : 'No completed-candle signal yet'}</span></p></div>
+  return <section className="panel disabled-panel live-monitor-panel"><div className="eyebrow">{market} LIVE STRATEGY</div><h2>Contract, levels and automatic orders</h2>
     {catalog?.contracts?.length > 0 && <div className="form-grid"><label>Expiry<select value={expiry} onChange={event => { const next = event.target.value; const nextWindow = strikeWindow(catalog.contracts, next, catalog.atmReference); setExpiry(next); setStrike(nextWindow.atmStrike == null ? '' : String(nextWindow.atmStrike)); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label><label>Strike · ATM ±2<select value={strike} onChange={event => setStrike(event.target.value)}>{strikeChoices.rows.map(item => <option key={item.strike} value={item.strike}>{strikeLabel(item, strikeChoices)}</option>)}</select></label></div>}
-    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol} · lot {UNITS_PER_LOT[market]} units<br/>Entry rules: NIFTY +₹5 / GOLDM +₹20 if entry leg is already at/above its own High; +₹0.50 stop-limit gap. Levels come from today’s saved paper replay input.</div>}
-    <div className="form-grid live-lot-control"><label>Lots to monitor<input type="number" min="1" max="100" step="1" value={lots} onChange={event => setLots(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /></label><div className="lot-units-note"><b>{lots * UNITS_PER_LOT[market]} units</b><span>{UNITS_PER_LOT[market]} units per lot · monitor setting only</span></div></div>
-    {!savedInput && !loading && <div className="inline-error">Save this market’s strategy levels in a paper replay for today before the monitor can evaluate signals.</div>}
-    <div className="live-arm-box"><div className="eyebrow">AUTOMATIC SAHI ORDER EXECUTION</div><div className="form-grid"><label>Daily arm key<input type="password" autoComplete="off" value={armKey} onChange={event => setArmKey(event.target.value)} placeholder="Enter LIVE_ORDER_ARM_KEY" /></label><div className="lot-units-note"><b>{armStatus?.orderWriteApiEnabled ? 'SAHI order API ready' : 'SAHI order API not configured'}</b><span>Arm key enables today’s automatic monitor and order handling</span></div></div><div className="live-arm-actions"><button className="primary-button" onClick={armAutomaticExecution} disabled={armBusy || !savedInput || !selected || !armKey}>{armBusy ? 'Starting…' : `Arm ${market} automatic orders`}</button>{armStatus?.arm?.armed && <button className="secondary-button" onClick={disarmAutomaticExecution} disabled={armBusy}>Disarm all markets</button>}</div>{armMessage && <div className="status-note">{armMessage}</div>}</div>
+    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol} · {UNITS_PER_LOT[market]} units per lot</div>}
+    <div className="level-heading"><div className="eyebrow">CE STRATEGY LEVELS</div><span>Independent CE leg values</span></div><div className="form-grid two-col"><label>CE High<input inputMode="decimal" value={levels.ceHigh} onChange={event => updateLevel('ceHigh', event.target.value)} placeholder="High entry level" /></label><label>CE Low<input inputMode="decimal" value={levels.ceLow} onChange={event => updateLevel('ceLow', event.target.value)} placeholder="Low level" /></label>{levels.ceTargets.map((value, index) => <label key={`ce-${index}`}>CE T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={value} onChange={event => updateTarget('ce', index, event.target.value)} placeholder={`Target ${index + 1}`} /></label>)}</div>
+    <div className="level-heading"><div className="eyebrow">PE STRATEGY LEVELS</div><span>Independent PE leg values</span></div><div className="form-grid two-col"><label>PE High<input inputMode="decimal" value={levels.peHigh} onChange={event => updateLevel('peHigh', event.target.value)} placeholder="High entry level" /></label><label>PE Low<input inputMode="decimal" value={levels.peLow} onChange={event => updateLevel('peLow', event.target.value)} placeholder="Low level" /></label>{levels.peTargets.map((value, index) => <label key={`pe-${index}`}>PE T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={value} onChange={event => updateTarget('pe', index, event.target.value)} placeholder={`Target ${index + 1}`} /></label>)}</div>
+    <div className="form-grid live-lot-control"><label>Lots<input type="number" min="1" max="100" step="1" value={lots} onChange={event => setLots(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /><small>{UNITS_PER_LOT[market]} units per lot · {lots * UNITS_PER_LOT[market]} units total</small></label></div>
+    {(!inputIsValid || !selected) && <div className="inline-error">{!selected ? (loading ? 'Loading SAHI contracts…' : 'Select an expiry and strike to continue.') : 'Enter both legs’ High, Low and six targets before arming.'}</div>}
+    <div className="live-arm-box"><div className="eyebrow">AUTOMATIC SAHI ORDER EXECUTION</div><div className="form-grid"><label>Daily arm key<input type="password" autoComplete="off" value={armKey} onChange={event => setArmKey(event.target.value)} placeholder="Enter LIVE_ORDER_ARM_KEY" /></label><div className="lot-units-note"><b>{armStatus?.orderWriteApiEnabled ? 'SAHI order API ready' : 'SAHI order API not configured'}</b><span>{executionPlan ? `${executionPlan.state}: ${executionPlan.message}` : armStatus?.arm?.armed ? 'Another market is currently armed' : 'Key arms this market’s automatic strategy monitor'}</span></div></div><div className="live-arm-actions"><button type="button" className="secondary-button" onClick={saveLiveInputs} disabled={armBusy || !inputIsValid || !selected}>Save today’s inputs</button><button type="button" className="primary-button" onClick={armAutomaticExecution} disabled={armBusy}>{armBusy ? 'Starting…' : `Arm ${market} automatic orders`}</button>{armStatus?.arm?.armed && <button type="button" className="secondary-button" onClick={disarmAutomaticExecution} disabled={armBusy}>Disarm all markets</button>}</div>{armMessage && <div className="status-note">{armMessage}</div>}</div>
     {latestEvent && <div className="status-note"><b>{latestEvent.type.replaceAll('_', ' ')}</b> · {latestEvent.message}</div>}
     {events.length > 1 && <details className="assumptions"><summary>Today’s shared-engine timeline · {events.length} events</summary><ol className="event-list">{events.slice(-20).reverse().map((event, index) => <li key={`${event.timestamp}-${index}`}><time>{new Date(event.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</time><b>{event.type.replaceAll('_', ' ')}</b><p>{event.message}</p></li>)}</ol></details>}
     {error && <div className="inline-error">{error}</div>}
