@@ -79,7 +79,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function MarketBacktest({ market, onFinished }: { market: string; onFinished?: () => void }) {
-  const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], ceHigh: '', ceLow: '', ceTargets: ['', '', '', '', '', '', ''], peHigh: '', peLow: '', peTargets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', spread: '0', maxTrades: '20', maxOrders: '30', cooldownBars: '2', minRewardRisk: '1.5' });
+  const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', spread: '0', maxTrades: '20', maxOrders: '30', cooldownBars: '2', minRewardRisk: '1.5' });
   const [catalog, setCatalog] = useState(null); const [sourceMode, setSourceMode] = useState('sahi'); const [ceFile, setCeFile] = useState(null); const [peFile, setPeFile] = useState(null);
   const [result, setResult] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [status, setStatus] = useState('');
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }));
@@ -90,9 +90,9 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
     request(`/api/storage/inputs?scope=paper&market=${market}&date=${form.date}`).then(({ input }) => {
       if (!active || !input) return;
       setForm(current => ({ ...current, ...input,
-        ceHigh: input.ceHigh || input.high || current.ceHigh, ceLow: input.ceLow || input.low || current.ceLow, ceTargets: Array.isArray(input.ceTargets) ? input.ceTargets : (Array.isArray(input.targets) ? input.targets : current.ceTargets),
-        peHigh: input.peHigh || input.high || current.peHigh, peLow: input.peLow || input.low || current.peLow, peTargets: Array.isArray(input.peTargets) ? input.peTargets : (Array.isArray(input.targets) ? input.targets : current.peTargets),
-        targets: Array.isArray(input.targets) ? input.targets : current.targets, maxTrades: String(input.maxTrades || current.maxTrades), maxOrders: String(input.maxOrders || current.maxOrders), cooldownBars: String(input.cooldownBars ?? current.cooldownBars), minRewardRisk: String(input.minRewardRisk ?? current.minRewardRisk) }));
+        high: input.high || input.ceHigh || input.peHigh || current.high, low: input.low || input.ceLow || input.peLow || current.low,
+        targets: Array.isArray(input.targets) && input.targets.some(Boolean) ? input.targets : (Array.isArray(input.ceTargets) && input.ceTargets.some(Boolean) ? input.ceTargets : (Array.isArray(input.peTargets) && input.peTargets.some(Boolean) ? input.peTargets : current.targets)),
+        maxTrades: String(input.maxTrades || current.maxTrades), maxOrders: String(input.maxOrders || current.maxOrders), cooldownBars: String(input.cooldownBars ?? current.cooldownBars), minRewardRisk: String(input.minRewardRisk ?? current.minRewardRisk) }));
     }).catch(() => {});
     return () => { active = false; };
   }, [market, form.date]);
@@ -138,9 +138,10 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
   const run = async event => {
     event.preventDefault(); setBusy(true); setError(''); setResult(null); setStatus('Validating inputs and loading completed candles…');
     try {
-      if (!form.ceHigh || !form.ceLow || !form.peHigh || !form.peLow || form.ceTargets.slice(0, 6).some(value => !value) || form.peTargets.slice(0, 6).some(value => !value)) throw new Error('Enter separate CE and PE High, Low and six required targets for each leg.');
+      if (!form.high || !form.low || form.targets.slice(0, 6).some(value => !value)) throw new Error('Enter High, Low and all six required targets.');
       if (sourceMode === 'sahi' && !selectedContract) throw new Error('Load the SAHI contract list and select an expiry/strike first.');
-      const inputToSave = { ...form };
+      const { date, candleSize, expiry, strike, high, low, targets, lots, lotSize, tickSize, priceMultiplier, charges, slippage, spread, maxTrades, maxOrders, cooldownBars, minRewardRisk } = form;
+      const inputToSave = { date, candleSize, expiry, strike, high, low, targets, lots, lotSize, tickSize, priceMultiplier, charges, slippage, spread, maxTrades, maxOrders, cooldownBars, minRewardRisk };
       await request('/api/storage/inputs', { method: 'PUT', headers: csrfHeaders(), body: JSON.stringify({ scope: 'paper', market, date: form.date, input: inputToSave }) });
       let ceCandles; let peCandles;
       if (sourceMode === 'sahi') {
@@ -153,7 +154,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       setStatus(`Loaded ${ceCandles.length} CE and ${peCandles.length} PE candle rows. Running paper replay…`);
       const config = {
         market, candleSize: form.candleSize, lots: Number(form.lots), lotSize: Number(form.lotSize), tickSizePaise: toPaise(form.tickSize), priceMultiplier: Number(form.priceMultiplier),
-        legs: { CE: { highPaise: toPaise(form.ceHigh), lowPaise: toPaise(form.ceLow), targetsPaise: form.ceTargets.map(value => value === '' ? null : toPaise(value)) }, PE: { highPaise: toPaise(form.peHigh), lowPaise: toPaise(form.peLow), targetsPaise: form.peTargets.map(value => value === '' ? null : toPaise(value)) } },
+        highPaise: toPaise(form.high), lowPaise: toPaise(form.low), targetsPaise: form.targets.map(value => value === '' ? null : toPaise(value)),
         estimatedRoundTripCostsInr: Number(form.charges || 0), slippagePaisePerUnit: toPaise(form.slippage || 0), spreadPaisePerUnit: toPaise(form.spread || 0), maxTradesPerDay: Number(form.maxTrades || 1),
         maxExecutedOrdersPerDay: Number(form.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(form.cooldownBars || 0), minNetRewardRisk: Number(form.minRewardRisk || 1.5),
         stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200
@@ -177,8 +178,12 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
       {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading contracts…' : 'Refresh SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
       {selectedContract && sourceMode === 'sahi' && <div className="contract-note">ATM anchor · ₹{catalog.atmReference?.toLocaleString('en-IN')} from {catalog.atmReferenceSource === 'SAHI_5M_OPENING_CANDLE' ? 'the selected date’s first completed 5-minute underlying candle' : 'latest SAHI underlying quote'}<br/>CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
-      <div className="level-heading"><div className="eyebrow">INDEPENDENT LEG LEVELS · PRICES IN RUPEES</div><span>6 required targets per leg · T7 optional</span></div>
-      <div className="leg-levels-grid">{(['CE', 'PE'] as const).map(side => { const highKey = side === 'CE' ? 'ceHigh' : 'peHigh'; const lowKey = side === 'CE' ? 'ceLow' : 'peLow'; const targetKey = side === 'CE' ? 'ceTargets' : 'peTargets'; const values = form[targetKey]; return <fieldset className="leg-levels" key={side}><legend>{side} · {side === 'CE' ? 'break below Low → buy PE' : 'break below Low → buy CE'}</legend><div className="form-grid two-col"><label>High<input inputMode="decimal" value={form[highKey]} onChange={event => update(highKey, event.target.value)} placeholder="e.g. 210.00" /></label><label>Low<input inputMode="decimal" value={form[lowKey]} onChange={event => update(lowKey, event.target.value)} placeholder="e.g. 147.00" /></label>{values.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update(targetKey, values.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}</div></fieldset>; })}</div>
+      <div className="level-heading"><div className="eyebrow">STRATEGY LEVELS · PRICES IN RUPEES</div><span>Shared High/Low · 6 required targets · T7 optional</span></div>
+      <div className="form-grid two-col">
+        <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
+        <label>Low level<input inputMode="decimal" value={form.low} onChange={event => update('low', event.target.value)} placeholder="e.g. 147.00" /></label>
+        {form.targets.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update('targets', form.targets.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}
+      </div>
       <div className="form-grid form-grid-risk">
         <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /></label>
         <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={event => update('lotSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
@@ -258,9 +263,10 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
       try {
         const date = todayIST(); const from = Date.parse(`${date}T00:00:00+05:30`); const to = Date.now();
         const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
+        const savedTargets = savedInput.targets?.some(Boolean) ? savedInput.targets : (savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedInput.peTargets);
         const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
         const config = { market, candleSize: '5m', lots: Number(savedInput.lots || 1), lotSize: Number(selected.CE.lotSize), tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
-          legs: { CE: { highPaise: toPaise(savedInput.ceHigh || savedInput.high), lowPaise: toPaise(savedInput.ceLow || savedInput.low), targetsPaise: targetPrices(savedInput.ceTargets || savedInput.targets) }, PE: { highPaise: toPaise(savedInput.peHigh || savedInput.high), lowPaise: toPaise(savedInput.peLow || savedInput.low), targetsPaise: targetPrices(savedInput.peTargets || savedInput.targets) } },
+          highPaise: toPaise(savedInput.high || savedInput.ceHigh || savedInput.peHigh), lowPaise: toPaise(savedInput.low || savedInput.ceLow || savedInput.peLow), targetsPaise: targetPrices(savedTargets),
           estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
         if (active) { setResult(body.result); setLastUpdated(Date.now()); setError(''); }
