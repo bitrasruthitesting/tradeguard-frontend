@@ -184,7 +184,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={event => update('lotSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
         <label>Contract multiplier<input type="number" min="0.0001" step="any" value={form.priceMultiplier} onChange={event => update('priceMultiplier', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
         <label>Tick size · ₹<input type="number" min="0.01" step="0.01" value={form.tickSize} onChange={event => update('tickSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
-        <label>Estimated round-trip charges · ₹<input type="number" min="0" step="0.01" value={form.charges} onChange={event => update('charges', event.target.value)} placeholder="Enter broker/tax estimate" /></label>
+        <label>Brokerage & charges per round trip · ₹<input type="number" min="0" step="0.01" value={form.charges} onChange={event => update('charges', event.target.value)} placeholder="Entry + exit estimate" /></label>
         <label>Slippage per unit · ₹<input type="number" min="0" step="0.01" value={form.slippage} onChange={event => update('slippage', event.target.value)} /></label>
         <label>Maximum trades in this replay<input type="number" min="1" max="20" step="1" value={form.maxTrades} onChange={event => update('maxTrades', event.target.value)} /></label>
       </div>
@@ -194,6 +194,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
     </form>
     {result && <div className="result-wrap">
       <div className="result-heading"><div><div className="eyebrow">RESULT · {result.date} · {result.candleSize}</div><h3>{money(result.metrics.netPnlInr)} net estimated</h3></div><span>{result.metrics.trades} closed trade{result.metrics.trades === 1 ? '' : 's'}</span></div>
+      <div className="cost-summary"><div><span>Completed trades</span><b>{result.metrics.trades}</b></div><div><span>Simulated orders · entry + exit</span><b>{result.metrics.simulatedOrders}</b></div><div><span>Estimated brokerage & charges</span><b>{money(result.metrics.estimatedChargesInr)}</b></div></div>
       <div className="metric-grid"><Metric label="Win rate" value={`${result.metrics.winRatePct.toFixed(1)}%`} /><Metric label="Profit factor" value={result.metrics.profitFactor == null ? '—' : result.metrics.profitFactor.toFixed(2)} /><Metric label="Max drawdown" value={money(result.metrics.maxDrawdownInr)} /><Metric label="Max loss streak" value={result.metrics.maxConsecutiveLosses} /></div>
       <div className="timeline-title">Replay timeline <span>{result.events.length} events · oldest first</span></div>
       <ol className="event-list">{result.events.map((event, index) => <li key={`${event.timestamp}-${index}`}><time>{new Date(event.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time><b>{event.type.replaceAll('_', ' ')}</b><p>{event.message}</p></li>)}</ol>
