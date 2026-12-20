@@ -79,7 +79,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function MarketBacktest({ market, onFinished }: { market: string; onFinished?: () => void }) {
-  const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', maxTrades: '1' });
+  const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', maxTrades: '20' });
   const [catalog, setCatalog] = useState(null); const [sourceMode, setSourceMode] = useState('sahi'); const [ceFile, setCeFile] = useState(null); const [peFile, setPeFile] = useState(null);
   const [result, setResult] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [status, setStatus] = useState('');
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }));
@@ -89,7 +89,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
     let active = true;
     request(`/api/storage/inputs?scope=paper&market=${market}&date=${form.date}`).then(({ input }) => {
       if (!active || !input) return;
-      setForm(current => ({ ...current, ...input, targets: Array.isArray(input.targets) ? input.targets : current.targets }));
+      setForm(current => ({ ...current, ...input, targets: Array.isArray(input.targets) ? input.targets : current.targets, maxTrades: String(Number(input.maxTrades) === 1 ? 20 : input.maxTrades || current.maxTrades) }));
     }).catch(() => {});
     return () => { active = false; };
   }, [market, form.date]);
@@ -188,7 +188,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Slippage per unit · ₹<input type="number" min="0" step="0.01" value={form.slippage} onChange={event => update('slippage', event.target.value)} /></label>
         <label>Maximum trades in this replay<input type="number" min="1" max="20" step="1" value={form.maxTrades} onChange={event => update('maxTrades', event.target.value)} /></label>
       </div>
-      <div className="risk-note"><ShieldCheck size={15} /> Entries are not blocked by estimated per-trade or daily rupee-loss caps. Open trades are managed by the configured Low stop, opposite-leg recovery, targets and trailing rules. The maximum-trades setting still applies. Costs and slippage use the estimates entered above.</div>
+      <div className="risk-note"><ShieldCheck size={15} /> Entries are not blocked by estimated per-trade or daily rupee-loss caps. Re-entry is checked after every exit (up to the maximum trades shown), including the ₹2 opposite-leg exit and a pre-T1 reversal exit at High − ₹10. The configured Low stop remains active. Costs and slippage use the estimates entered above.</div>
       {status && <div className="status-note">{status}</div>}{error && <div className="inline-error">{error}</div>}
       <button className="primary-button" disabled={busy}>{busy ? 'Running replay…' : `Run ${market} paper backtest`}</button>
     </form>
