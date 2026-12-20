@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, BookOpen, ChartNoAxesCombined, CircleDollarSign, Database, LockKeyhole, LogOut, ShieldCheck } from 'lucide-react';
+import { Activity, BookOpen, ChartNoAxesCombined, CircleDollarSign, Database, LockKeyhole, LogOut, PanelLeftClose, PanelLeftOpen, ShieldCheck } from 'lucide-react';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : 'https://api.nifty-dashboard.in');
@@ -207,18 +207,20 @@ function Metric({ label, value }: { label: string; value: React.ReactNode }) { r
 
 function App() {
   const [page, setPage] = useState('backtest'); const [health, setHealth] = useState(null); const [runs, setRuns] = useState([]); const [healthError, setHealthError] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('tg-sidebar-collapsed') === 'true');
+  const toggleSidebar = () => setSidebarCollapsed(current => { const next = !current; localStorage.setItem('tg-sidebar-collapsed', String(next)); return next; });
   const loadRuns = () => request('/api/paper/runs').then(body => setRuns(body.runs || [])).catch(reason => setHealthError(reason.message));
   useEffect(() => { request('/api/health').then(setHealth).catch(reason => setHealthError(reason.message)); loadRuns(); }, []);
   const logout = async () => { try { await request('/api/auth/logout', { method: 'POST', headers: csrfHeaders() }); } catch {} sessionStorage.removeItem('tg-csrf-token'); window.location.reload(); };
-  return <div className="app-shell">
-    <aside className="sidebar"><div className="brand-mark"><Activity size={20} /></div><div className="brand-text"><b>TRADE GUARDIAN</b><span>PAPER FIRST REBUILD</span></div><nav>
+  return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <aside className="sidebar"><div className="sidebar-brand-row"><div className="brand-mark"><Activity size={20} /></div><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} title={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button></div><div className="brand-text"><b>TRADE GUARDIAN</b><span>PAPER FIRST REBUILD</span></div><nav>
       <NavButton id="backtest" active={page} onClick={setPage} icon={<ChartNoAxesCombined size={17} />} label="Backtesting" />
       <NavButton id="nifty" active={page} onClick={setPage} icon={<Activity size={17} />} label="Nifty Live Monitor" />
       <NavButton id="goldm" active={page} onClick={setPage} icon={<CircleDollarSign size={17} />} label="GoldM Live Monitor" />
       <NavButton id="discipline" active={page} onClick={setPage} icon={<ShieldCheck size={17} />} label="Discipline Guard" />
       <NavButton id="journal" active={page} onClick={setPage} icon={<BookOpen size={17} />} label="Trading Journal" />
       <NavButton id="settings" active={page} onClick={setPage} icon={<Database size={17} />} label="Strategy Settings" />
-    </nav><div className="side-bottom"><div className="connection-line"><i className={health?.marketData?.configured ? 'dot' : 'dot muted'} />SAHI market data <span>{health?.marketData?.configured ? 'configured' : 'not configured'}</span></div><div className="connection-line"><i className={health?.storage?.connected ? 'dot' : 'dot muted'} />MongoDB <span>{health?.storage?.connected ? 'connected' : 'offline'}</span></div><button className="logout-button" onClick={logout}><LogOut size={14} />Sign out</button></div></aside>
+    </nav><div className="side-bottom"><div className="connection-line" title={`SAHI market data ${health?.marketData?.configured ? 'configured' : 'not configured'}`}><i className={health?.marketData?.configured ? 'dot' : 'dot muted'} /><span className="connection-name">SAHI</span><span className="connection-state">{health?.marketData?.configured ? 'configured' : 'not configured'}</span></div><div className="connection-line" title={`MongoDB ${health?.storage?.connected ? 'connected' : 'offline'}`}><i className={health?.storage?.connected ? 'dot' : 'dot muted'} /><span className="connection-name">MongoDB</span><span className="connection-state">{health?.storage?.connected ? 'connected' : 'offline'}</span></div><button className="logout-button" onClick={logout} title="Sign out"><LogOut size={14} /><span>Sign out</span></button></div></aside>
     <main className="main-content"><header className="topbar"><div><div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div><h1>{({ backtest: 'Backtesting', nifty: 'Nifty Live Monitor', goldm: 'GoldM Live Monitor', discipline: 'Discipline Guard', journal: 'Trading Journal', settings: 'Strategy Settings' })[page]}</h1></div><span className="read-only-badge"><ShieldCheck size={14} /> LIVE ORDERS OFF</span></header>
       {healthError && <div className="inline-error global-error">{healthError}</div>}
       {page === 'backtest' && <div className="backtest-layout"><MarketBacktest market="NIFTY" onFinished={loadRuns} /><MarketBacktest market="GOLDM" onFinished={loadRuns} /></div>}
