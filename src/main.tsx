@@ -5,6 +5,7 @@ import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : 'https://api.nifty-dashboard.in');
 const MARKETS = ['NIFTY', 'GOLDM'];
+const UNITS_PER_LOT: Record<string, number> = { NIFTY: 65, GOLDM: 100 };
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const csrfHeaders = () => ({ 'content-type': 'application/json', 'X-App-CSRF': sessionStorage.getItem('tg-csrf-token') || '' });
 const money = (value: unknown) => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₹${Math.abs(Number(value)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -100,7 +101,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
   useEffect(() => {
     if (!selectedContract) return;
     const meta = selectedContract.CE;
-    setForm(current => ({ ...current, lotSize: String(meta.lotSize), tickSize: (meta.tickSizePaise / 100).toFixed(2), priceMultiplier: String(meta.priceMultiplier) }));
+    setForm(current => ({ ...current, lotSize: String(UNITS_PER_LOT[market]), tickSize: (meta.tickSizePaise / 100).toFixed(2), priceMultiplier: String(meta.priceMultiplier) }));
   }, [selectedContract]);
 
   const loadContracts = async () => {
@@ -118,7 +119,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         return;
       }
       const pair = data.contracts.find(item => item.expiry === expiry && item.strike === window.atmStrike);
-      setForm(current => ({ ...current, expiry, strike: String(pair.strike), lotSize: String(pair.CE.lotSize), tickSize: (pair.CE.tickSizePaise / 100).toFixed(2), priceMultiplier: String(pair.CE.priceMultiplier) }));
+      setForm(current => ({ ...current, expiry, strike: String(pair.strike), lotSize: String(UNITS_PER_LOT[market]), tickSize: (pair.CE.tickSizePaise / 100).toFixed(2), priceMultiplier: String(pair.CE.priceMultiplier) }));
       setStatus(`Loaded contracts · ATM ₹${data.atmReference.toLocaleString('en-IN')} · showing two strikes on each side.`);
     } catch (reason) { setError(reason.message); setStatus(''); } finally { setBusy(false); }
   };
@@ -153,7 +154,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       }
       setStatus(`Loaded ${ceCandles.length} CE and ${peCandles.length} PE candle rows. Running paper replay…`);
       const config = {
-        market, candleSize: form.candleSize, lots: Number(form.lots), lotSize: Number(form.lotSize), tickSizePaise: toPaise(form.tickSize), priceMultiplier: Number(form.priceMultiplier),
+        market, candleSize: form.candleSize, lots: Number(form.lots), lotSize: UNITS_PER_LOT[market], tickSizePaise: toPaise(form.tickSize), priceMultiplier: Number(form.priceMultiplier),
         highPaise: toPaise(form.high), lowPaise: toPaise(form.low), targetsPaise: form.targets.map(value => value === '' ? null : toPaise(value)),
         estimatedRoundTripCostsInr: Number(form.charges || 0), slippagePaisePerUnit: toPaise(form.slippage || 0), spreadPaisePerUnit: toPaise(form.spread || 0), maxTradesPerDay: Number(form.maxTrades || 1),
         maxExecutedOrdersPerDay: Number(form.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(form.cooldownBars || 0), minNetRewardRisk: Number(form.minRewardRisk || 1.5),
@@ -172,19 +173,23 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       <div className="form-grid">
         <label>Replay date<input type="date" value={form.date} onChange={event => update('date', event.target.value)} required /></label>
         <label>Candle interval<select value={form.candleSize} onChange={event => update('candleSize', event.target.value)}>{['1m', '3m', '5m', '15m', '30m', '1h'].map(size => <option key={size}>{size}</option>)}</select></label>
-        <label>Expiry<select value={form.expiry} onChange={event => { const expiry = event.target.value; const window = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null); update('expiry', expiry); update('strike', window.atmStrike == null ? '' : String(window.atmStrike)); }}><option value="">Loading contracts…</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
-        <label>Strike · 2 ITM / ATM / 2 OTM<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">{catalog?.atmReference == null ? 'ATM reference unavailable' : 'Select a strike'}</option>{strikes.rows.map(contract => <option key={contract.strike} value={contract.strike}>{strikeLabel(contract, strikes)}</option>)}</select></label>
+        <div className="hidden-contract-controls">
+          <label>Expiry<select value={form.expiry} onChange={event => { const expiry = event.target.value; const window = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null); update('expiry', expiry); update('strike', window.atmStrike == null ? '' : String(window.atmStrike)); }}><option value="">Loading contracts…</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
+          <label>Strike · 2 ITM / ATM / 2 OTM<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">{catalog?.atmReference == null ? 'ATM reference unavailable' : 'Select a strike'}</option>{strikes.rows.map(contract => <option key={contract.strike} value={contract.strike}>{strikeLabel(contract, strikes)}</option>)}</select></label>
+        </div>
       </div>
-      <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
-      {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading contracts…' : 'Refresh SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
-      {selectedContract && sourceMode === 'sahi' && <div className="contract-note">ATM anchor · ₹{catalog.atmReference?.toLocaleString('en-IN')} from {catalog.atmReferenceSource === 'SAHI_5M_OPENING_CANDLE' ? 'the selected date’s first completed 5-minute underlying candle' : 'latest SAHI underlying quote'}<br/>CE · {selectedContract.CE.symbol} · {selectedContract.CE.lotSize} units/lot · tick ₹{(selectedContract.CE.tickSizePaise / 100).toFixed(2)} · multiplier {selectedContract.CE.priceMultiplier}<br/>PE · {selectedContract.PE.symbol}</div>}
+      <div className="hidden-market-data-logic" aria-hidden="true">
+        <div className="source-row"><div><b>Candle data source</b><span>Use SAHI historical candles or upload paired OHLC CSV files.</span></div><div className="button-tabs"><button type="button" className={sourceMode === 'sahi' ? 'active' : ''} onClick={() => setSourceMode('sahi')}>SAHI</button><button type="button" className={sourceMode === 'csv' ? 'active' : ''} onClick={() => setSourceMode('csv')}>CSV upload</button></div></div>
+        {sourceMode === 'sahi' ? <button type="button" className="secondary-button" onClick={loadContracts} disabled={busy}>{busy ? 'Loading contracts…' : 'Refresh SAHI contracts'}</button> : <div className="form-grid upload-grid"><label>CE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setCeFile(event.target.files?.[0] || null)} /></label><label>PE candle CSV<input type="file" accept=".csv,text/csv" onChange={event => setPeFile(event.target.files?.[0] || null)} /></label><small>CSV columns: timestamp, open, high, low, close, volume, open_interest (optional). Prices must be in rupees; timestamps must align to the selected candle interval.</small></div>}
+        {selectedContract && sourceMode === 'sahi' && <div className="contract-note">ATM anchor · ₹{catalog.atmReference?.toLocaleString('en-IN')} from {catalog.atmReferenceSource === 'SAHI_5M_OPENING_CANDLE' ? 'the selected date’s first completed 5-minute underlying candle' : 'latest SAHI underlying quote'}<br/>CE · {selectedContract.CE.symbol} · PE · {selectedContract.PE.symbol}</div>}
+      </div>
       <div className="level-heading"><div className="eyebrow">STRATEGY LEVELS · PRICES IN RUPEES</div><span>Shared High/Low · 6 required targets · T7 optional</span></div>
       <div className="form-grid two-col">
         <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
         <label>Low level<input inputMode="decimal" value={form.low} onChange={event => update('low', event.target.value)} placeholder="e.g. 147.00" /></label>
         {form.targets.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update('targets', form.targets.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}
       </div>
-      <div className="form-grid form-grid-risk">
+      <div className="form-grid form-grid-risk hidden-risk-controls" aria-hidden="true">
         <label>Lots<input type="number" min="1" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /></label>
         <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={event => update('lotSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
         <label>Contract multiplier<input type="number" min="0.0001" step="any" value={form.priceMultiplier} onChange={event => update('priceMultiplier', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
@@ -197,7 +202,6 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Loss cooldown · completed 5m bars<input type="number" min="0" max="100" step="1" value={form.cooldownBars} onChange={event => update('cooldownBars', event.target.value)} /></label>
         <label>Minimum net reward/risk<input type="number" min="0.5" max="10" step="0.1" value={form.minRewardRisk} onChange={event => update('minRewardRisk', event.target.value)} /></label>
       </div>
-      <div className="risk-note"><ShieldCheck size={15} /> NIFTY risk is capped at ₹3,000/trade, GOLDM at ₹1,000/trade, and replay loss at ₹5,000/day. Quantity is reduced by whole lots to fit the stop risk; if one lot is still over the cap, entry is skipped. Loss re-entry waits through the configured cooldown, and an exhausted target ladder or weak net reward/risk skips entry. Protective exits continue even at the order warning limit. This paper replay uses estimated charges and slippage and does not place broker orders.</div>
       {status && <div className="status-note">{status}</div>}{error && <div className="inline-error">{error}</div>}
       <button className="primary-button" disabled={busy}>{busy ? 'Running replay…' : `Run ${market} paper backtest`}</button>
     </form>
@@ -265,7 +269,7 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
         const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
         const savedTargets = savedInput.targets?.some(Boolean) ? savedInput.targets : (savedInput.ceTargets?.some(Boolean) ? savedInput.ceTargets : savedInput.peTargets);
         const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
-        const config = { market, candleSize: '5m', lots: Number(savedInput.lots || 1), lotSize: Number(selected.CE.lotSize), tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
+        const config = { market, candleSize: '5m', lots: Number(savedInput.lots || 1), lotSize: UNITS_PER_LOT[market], tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
           highPaise: toPaise(savedInput.high || savedInput.ceHigh || savedInput.peHigh), lowPaise: toPaise(savedInput.low || savedInput.ceLow || savedInput.peLow), targetsPaise: targetPrices(savedTargets),
           estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
