@@ -184,7 +184,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
         <label>Units per lot<input type="number" min="1" step="1" value={form.lotSize} onChange={event => update('lotSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
         <label>Contract multiplier<input type="number" min="0.0001" step="any" value={form.priceMultiplier} onChange={event => update('priceMultiplier', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
         <label>Tick size · ₹<input type="number" min="0.01" step="0.01" value={form.tickSize} onChange={event => update('tickSize', event.target.value)} disabled={Boolean(selectedContract && sourceMode === 'sahi')} required /></label>
-        <label>Brokerage & charges per round trip · ₹<input type="number" min="0" step="0.01" value={form.charges} onChange={event => update('charges', event.target.value)} placeholder="Entry + exit estimate" /></label>
+        <label>Brokerage, exchange & tax · round trip ₹<input type="number" min="0" step="0.01" value={form.charges} onChange={event => update('charges', event.target.value)} placeholder="Entry + exit estimate" /></label>
         <label>Slippage per unit · ₹<input type="number" min="0" step="0.01" value={form.slippage} onChange={event => update('slippage', event.target.value)} /></label>
         <label>Round-trip spread per unit · ₹<input type="number" min="0" step="0.01" value={form.spread} onChange={event => update('spread', event.target.value)} /></label>
         <label>Maximum entries in this replay<input type="number" min="1" max="100" step="1" value={form.maxTrades} onChange={event => update('maxTrades', event.target.value)} /></label>
@@ -228,7 +228,7 @@ function App() {
     <main className="main-content"><header className="topbar"><div><div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div><h1>{({ backtest: 'Backtesting', nifty: 'Nifty Live Monitor', goldm: 'GoldM Live Monitor', discipline: 'Discipline Guard', journal: 'Trading Journal', settings: 'Strategy Settings' })[page]}</h1></div><span className="read-only-badge"><ShieldCheck size={14} /> LIVE ORDERS OFF</span></header>
       {healthError && <div className="inline-error global-error">{healthError}</div>}
       {page === 'backtest' && <div className="backtest-layout"><MarketBacktest market="NIFTY" onFinished={loadRuns} /><MarketBacktest market="GOLDM" onFinished={loadRuns} /></div>}
-      {['nifty', 'goldm'].includes(page) && <DisabledLive market={page === 'nifty' ? 'NIFTY' : 'GOLDM'} configured={health?.marketData?.configured} />}
+      {['nifty', 'goldm'].includes(page) && <ReadOnlyMonitor market={page === 'nifty' ? 'NIFTY' : 'GOLDM'} configured={health?.marketData?.configured} />}
       {page === 'discipline' && <DisciplinePage />}
       {page === 'settings' && <SettingsPage health={health} />}
       {page === 'journal' && <JournalPage runs={runs} refresh={loadRuns} />}
@@ -237,6 +237,50 @@ function App() {
 }
 
 function NavButton({ id, active, onClick, icon, label }: { id: string; active: string; onClick: (id: string) => void; icon: React.ReactNode; label: string }) { return <button className={`nav-button ${active === id ? 'selected' : ''}`} onClick={() => onClick(id)}>{icon}<span>{label}</span></button>; }
+
+function ReadOnlyMonitor({ market, configured }: { market: string; configured?: boolean }) {
+  const [catalog, setCatalog] = useState(null); const [expiry, setExpiry] = useState(''); const [strike, setStrike] = useState('');
+  const [savedInput, setSavedInput] = useState(null); const [result, setResult] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0);
+  useEffect(() => {
+    let active = true; const date = todayIST(); setLoading(true); setError('');
+    Promise.all([request(`/api/market/contracts?market=${market}&date=${date}`), request(`/api/storage/inputs?scope=paper&market=${market}&date=${date}`)])
+      .then(([data, saved]) => { if (!active) return; setCatalog(data); setSavedInput(saved.input); const selectedExpiry = data.expiries?.includes(saved.input?.expiry) ? saved.input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(saved.input?.strike)) ? String(saved.input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
+      .catch(reason => { if (active) setError(reason.message); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [market]);
+  const strikeChoices = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null);
+  const selected = strikeChoices.rows.find(item => String(item.strike) === strike) || catalog?.contracts?.find(item => item.expiry === expiry && String(item.strike) === strike) || null;
+
+  useEffect(() => {
+    if (!selected || !savedInput) return undefined;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const date = todayIST(); const from = Date.parse(`${date}T00:00:00+05:30`); const to = Date.now();
+        const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
+        const targetPrices = values => (values || []).map(value => value === '' || value == null ? null : toPaise(value));
+        const config = { market, candleSize: '5m', lots: Number(savedInput.lots || 1), lotSize: Number(selected.CE.lotSize), tickSizePaise: Number(selected.CE.tickSizePaise), priceMultiplier: Number(selected.CE.priceMultiplier),
+          legs: { CE: { highPaise: toPaise(savedInput.ceHigh || savedInput.high), lowPaise: toPaise(savedInput.ceLow || savedInput.low), targetsPaise: targetPrices(savedInput.ceTargets || savedInput.targets) }, PE: { highPaise: toPaise(savedInput.peHigh || savedInput.high), lowPaise: toPaise(savedInput.peLow || savedInput.low), targetsPaise: targetPrices(savedInput.peTargets || savedInput.targets) } },
+          estimatedRoundTripCostsInr: Number(savedInput.charges || 0), slippagePaisePerUnit: toPaise(savedInput.slippage || 0), spreadPaisePerUnit: toPaise(savedInput.spread || 0), maxTradesPerDay: Number(savedInput.maxTrades || 20), maxExecutedOrdersPerDay: Number(savedInput.maxOrders || 30), orderWarningThreshold: 15, cooldownBarsAfterLoss: Number(savedInput.cooldownBars || 2), minNetRewardRisk: Number(savedInput.minRewardRisk || 1.5), stopLimitOffsetPaise: 50, oppositeRecoveryPaise: 200 };
+        const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
+        if (active) { setResult(body.result); setLastUpdated(Date.now()); setError(''); }
+      } catch (reason) { if (active) setError(reason.message); }
+    };
+    refresh(); const timer = window.setInterval(refresh, 60_000); return () => { active = false; window.clearInterval(timer); };
+  }, [market, selected?.CE?.id, selected?.PE?.id, savedInput]);
+
+  const events = result?.events || []; const latestEvent = events[events.length - 1];
+  return <section className="panel disabled-panel"><div className="eyebrow">{market} READ-ONLY LIVE SIGNAL MONITOR</div><h2>Shared strategy · completed SAHI 5-minute candles</h2>
+    <p>This page replays today’s completed SAHI candles through the same engine and settings used by paper backtests, refreshing every minute. It only reports simulated signals and exits; it does not place or manage broker orders.</p>
+    <div className="settings-list"><p><b>SAHI market data</b><span>{configured ? 'Configured · read-only' : 'Not configured'}</span></p><p><b>Today’s saved strategy</b><span>{savedInput ? 'Loaded from this market’s saved replay inputs' : 'No saved input for today'}</span></p><p><b>Monitor update</b><span>{lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : loading ? 'Loading…' : 'Waiting for first refresh'}</span></p><p><b>Latest engine state</b><span>{result?.events?.length ? (latestEvent?.type.replaceAll('_', ' ') || 'No event') : 'No completed-candle signal yet'}</span></p></div>
+    {catalog?.contracts?.length > 0 && <div className="form-grid"><label>Expiry<select value={expiry} onChange={event => { const next = event.target.value; const nextWindow = strikeWindow(catalog.contracts, next, catalog.atmReference); setExpiry(next); setStrike(nextWindow.atmStrike == null ? '' : String(nextWindow.atmStrike)); }}>{catalog.expiries.map(item => <option key={item} value={item}>{item}</option>)}</select></label><label>Strike · ATM ±2<select value={strike} onChange={event => setStrike(event.target.value)}>{strikeChoices.rows.map(item => <option key={item.strike} value={item.strike}>{strikeLabel(item, strikeChoices)}</option>)}</select></label></div>}
+    {selected && <div className="contract-note">CE · {selected.CE.symbol} · PE · {selected.PE.symbol} · lot {selected.CE.lotSize}<br/>Entry rules: NIFTY +₹5 / GOLDM +₹20 if entry leg is already at/above its own High; +₹0.50 stop-limit gap. Levels come from today’s saved paper replay input.</div>}
+    {!savedInput && !loading && <div className="inline-error">Save this market’s strategy levels in a paper replay for today before the monitor can evaluate signals.</div>}
+    {latestEvent && <div className="status-note"><b>{latestEvent.type.replaceAll('_', ' ')}</b> · {latestEvent.message}</div>}
+    {events.length > 1 && <details className="assumptions"><summary>Today’s shared-engine timeline · {events.length} events</summary><ol className="event-list">{events.slice(-20).reverse().map((event, index) => <li key={`${event.timestamp}-${index}`}><time>{new Date(event.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</time><b>{event.type.replaceAll('_', ' ')}</b><p>{event.message}</p></li>)}</ol></details>}
+    {error && <div className="inline-error">{error}</div>}
+  </section>;
+}
 
 function DisabledLive({ market, configured }: { market: string; configured?: boolean }) {
   const [catalog, setCatalog] = useState(null);
