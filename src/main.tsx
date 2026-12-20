@@ -219,14 +219,13 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
 function Metric({ label, value }: { label: string; value: React.ReactNode }) { return <div className="metric-card"><span>{label}</span><b>{value}</b></div>; }
 
 function App() {
-  const [page, setPage] = useState('backtest'); const [health, setHealth] = useState(null); const [runs, setRuns] = useState([]); const [healthError, setHealthError] = useState('');
+  const [page, setPage] = useState('backtest'); const [health, setHealth] = useState(null); const [healthError, setHealthError] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('tg-sidebar-collapsed') === 'true');
   const toggleSidebar = () => setSidebarCollapsed(current => { const next = !current; localStorage.setItem('tg-sidebar-collapsed', String(next)); return next; });
-  const loadRuns = () => request('/api/paper/runs').then(body => setRuns(body.runs || [])).catch(reason => setHealthError(reason.message));
-  useEffect(() => { request('/api/health').then(setHealth).catch(reason => setHealthError(reason.message)); loadRuns(); }, []);
+  useEffect(() => { request('/api/health').then(setHealth).catch(reason => setHealthError(reason.message)); }, []);
   const logout = async () => { try { await request('/api/auth/logout', { method: 'POST', headers: csrfHeaders() }); } catch {} sessionStorage.removeItem('tg-csrf-token'); window.location.reload(); };
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-    <aside className="sidebar"><div className="sidebar-brand-row"><div className="brand-mark"><Activity size={20} /></div><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} title={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button></div><div className="brand-text"><b>TRADE GUARDIAN</b><span>PAPER FIRST REBUILD</span></div><nav>
+    <aside className="sidebar"><div className="sidebar-brand-row"><div className="brand-mark"><Activity size={20} /></div><button className="sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} title={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button></div><div className="brand-text"><b>TRADE GUARDIAN</b><span>SAHI TRADE WORKSPACE</span></div><nav>
       <NavButton id="backtest" active={page} onClick={setPage} icon={<ChartNoAxesCombined size={17} />} label="Backtesting" />
       <NavButton id="nifty" active={page} onClick={setPage} icon={<Activity size={17} />} label="Nifty Live Monitor" />
       <NavButton id="goldm" active={page} onClick={setPage} icon={<CircleDollarSign size={17} />} label="GoldM Live Monitor" />
@@ -234,13 +233,13 @@ function App() {
       <NavButton id="journal" active={page} onClick={setPage} icon={<BookOpen size={17} />} label="Trading Journal" />
       <NavButton id="settings" active={page} onClick={setPage} icon={<Database size={17} />} label="Strategy Settings" />
     </nav><div className="side-bottom"><div className="connection-line" title={`SAHI market data ${health?.marketData?.configured ? 'configured' : 'not configured'}`}><i className={health?.marketData?.configured ? 'dot' : 'dot muted'} /><span className="connection-name">SAHI</span><span className="connection-state">{health?.marketData?.configured ? 'configured' : 'not configured'}</span></div><div className="connection-line" title={`MongoDB ${health?.storage?.connected ? 'connected' : 'offline'}`}><i className={health?.storage?.connected ? 'dot' : 'dot muted'} /><span className="connection-name">MongoDB</span><span className="connection-state">{health?.storage?.connected ? 'connected' : 'offline'}</span></div><button className="logout-button" onClick={logout} title="Sign out"><LogOut size={14} /><span>Sign out</span></button></div></aside>
-    <main className="main-content"><header className="topbar"><div><div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div><h1>{({ backtest: 'Backtesting', nifty: 'Nifty Live Monitor', goldm: 'GoldM Live Monitor', discipline: 'Discipline Guard', journal: 'Trading Journal', settings: 'Strategy Settings' })[page]}</h1></div><span className="read-only-badge"><ShieldCheck size={14} /> LIVE ORDERS OFF</span></header>
+    <main className="main-content"><header className="topbar"><div><div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div><h1>{({ backtest: 'Backtesting', nifty: 'Nifty Live Monitor', goldm: 'GoldM Live Monitor', discipline: 'Discipline Guard', journal: 'Trading Journal', settings: 'Strategy Settings' })[page]}</h1></div><span className="read-only-badge"><ShieldCheck size={14} /> LIVE ENTRY LOCKED</span></header>
       {healthError && <div className="inline-error global-error">{healthError}</div>}
-      {page === 'backtest' && <div className="backtest-layout"><MarketBacktest market="NIFTY" onFinished={loadRuns} /><MarketBacktest market="GOLDM" onFinished={loadRuns} /></div>}
+      {page === 'backtest' && <div className="backtest-layout"><MarketBacktest market="NIFTY" /><MarketBacktest market="GOLDM" /></div>}
       {['nifty', 'goldm'].includes(page) && <ReadOnlyMonitor market={page === 'nifty' ? 'NIFTY' : 'GOLDM'} configured={health?.marketData?.configured} />}
       {page === 'discipline' && <DisciplinePage />}
       {page === 'settings' && <SettingsPage health={health} />}
-      {page === 'journal' && <JournalPage runs={runs} refresh={loadRuns} />}
+      {page === 'journal' && <JournalPage />}
     </main>
   </div>;
 }
@@ -343,6 +342,24 @@ function DisciplinePage() { return <section className="panel disabled-panel"><di
 
 function SettingsPage({ health }: { health: any }) { return <section className="panel disabled-panel"><div className="eyebrow">SYSTEM CONFIGURATION</div><h2>Current rebuild settings</h2><div className="settings-list"><p><b>Default replay candle interval</b><span>5 minutes · configurable per replay</span></p><p><b>Breakout direction</b><span>CE fully below its own Low → buy PE; PE below its own Low → buy CE</span></p><p><b>Trigger when below entry High</b><span>Wait for that leg’s configured High</span></p><p><b>Trigger when at/above entry High</b><span>NIFTY current + ₹5 · GOLDM current + ₹20</span></p><p><b>Stop-limit gap</b><span>₹0.50, rounded to supplied contract tick</span></p><p><b>Opposite-leg recovery</b><span>Break leg Low + ₹2 invalidates a pending setup or exits a position</span></p><p><b>Risk and costs</b><span>₹3,000 NIFTY / ₹1,000 GOLDM per trade; ₹5,000 combined daily loss; estimated charges/slippage</span></p><p><b>Live monitoring and execution</b><span>Disabled in this rebuild</span></p><p><b>SAHI market feed</b><span>{health?.marketData?.configured ? 'Read-only credentials configured' : 'Credentials not configured'}</span></p></div><p className="muted-copy">Paper replay uses the shared strategy engine. No broker orders or live strategy decisions are run by this backend.</p></section>; }
 
-function JournalPage({ runs, refresh }: { runs: any[]; refresh: () => void }) { return <section className="panel disabled-panel"><div className="panel-heading"><div><div className="eyebrow">SAVED PAPER REPLAYS</div><h2>Trading journal</h2></div><button className="secondary-button compact" onClick={refresh}>Refresh</button></div>{runs.length ? <div className="run-list">{runs.map(run => <article key={run.id}><time>{run.date} · {run.market}</time><b>{money(run.metrics?.netPnlInr)} · {run.metrics?.trades || 0} trades</b><span>{run.strategyVersion} · {run.candleSize} · saved {run.createdAt ? new Date(run.createdAt).toLocaleString() : ''}</span></article>)}</div> : <p>No saved replay reports yet. Results appear here after a completed replay when the database is connected.</p>}</section>; }
+function JournalPage() {
+  const [orders, setOrders] = useState<any[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [fetchedAt, setFetchedAt] = useState(0);
+  const refresh = async () => {
+    setBusy(true); setError('');
+    try { const body = await request('/api/live/orders'); setOrders(body.orders || []); setFetchedAt(body.fetchedAt || Date.now()); }
+    catch (reason) { setError(reason.message); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { refresh(); const timer = window.setInterval(refresh, 30000); return () => window.clearInterval(timer); }, []);
+  return <section className="panel">
+    <div className="panel-heading"><div><div className="eyebrow">SAHI BROKER ORDER BOOK</div><h2>Live orders journal</h2></div><button className="secondary-button compact" onClick={refresh} disabled={busy}>{busy ? 'Refreshing…' : 'Refresh'}</button></div>
+    <p>Today’s SAHI broker order statuses and fills, refreshed every 30 seconds. Paper backtests stay in Backtesting.</p>
+    {fetchedAt > 0 && <p className="muted-copy">Last checked {new Date(fetchedAt).toLocaleTimeString()}</p>}
+    {error && <div className="inline-error">{error}</div>}
+    {!error && orders.length === 0 && <p>{busy ? 'Loading today’s SAHI order book…' : 'No SAHI orders returned for today.'}</p>}
+    {orders.length > 0 && <div className="table-scroll"><table><thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Status</th><th>Filled / qty</th><th>Average fill</th><th>Order ID</th></tr></thead><tbody>{orders.slice().sort((a, b) => Number(b.last_modified_at || b.created_at || 0) - Number(a.last_modified_at || a.created_at || 0)).map(order => <tr key={String(order.order_id)}><td>{order.created_at ? new Date(order.created_at).toLocaleTimeString() : '—'}</td><td>{order.symbol || '—'}</td><td>{order.txn_type === 'B' ? 'BUY' : order.txn_type === 'S' ? 'SELL' : order.txn_type || '—'}</td><td>{order.status || '—'}{order.rejection_reason ? ` · ${order.rejection_reason}` : ''}</td><td>{Number(order.filled_qty || 0)} / {Number(order.qty || 0)}</td><td>{order.avg_price ? money(Number(order.avg_price) / 100) : '—'}</td><td>{String(order.order_id || '—')}</td></tr>)}</tbody></table></div>}
+    <div className="risk-note"><ShieldCheck size={15} />The journal reads confirmed SAHI orders. Automated live entry, exit, and stop management are not enabled by this backend yet.</div>
+  </section>;
+}
 
 createRoot(document.getElementById('root')).render(<AuthGate><App /></AuthGate>);
