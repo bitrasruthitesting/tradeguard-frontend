@@ -34,6 +34,7 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
     if (response.status === 404 && path.startsWith('/api/market/contracts')) {
       throw new Error('The running backend does not provide the SAHI contracts API yet. Deploy the updated backend, then reopen this page.');
     }
+    if (response.status === 429) throw new Error(`SAHI rate limit reached. The request is being held back; retry after ${body.retryAfter || '1'} second(s).`);
     throw new Error(body.error || `Request failed (${response.status}).`);
   }
   return body;
@@ -314,16 +315,21 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   useEffect(() => {
     if (!selected || !inputIsValid || (market === 'GOLDM' && !goldmMonitoring)) return undefined;
     let active = true;
+    let timer: number | undefined;
     const refresh = async () => {
       try {
         const date = todayIST(); const from = Date.parse(`${date}T00:00:00+05:30`); const to = Date.now();
-        const [ce, pe] = await Promise.all(['CE', 'PE'].map(side => request(`/api/market/candles?instrumentId=${selected[side].id}&size=5m&from=${from}&to=${to}`)));
+        // Keep the paired history requests sequential. The backend also applies
+        // a shared SAHI request queue for this preview and the live executor.
+        const ce = await request(`/api/market/candles?instrumentId=${selected.CE.id}&size=5m&from=${from}&to=${to}`);
+        const pe = await request(`/api/market/candles?instrumentId=${selected.PE.id}&size=5m&from=${from}&to=${to}`);
         const config = strategyConfig();
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
         if (active) { setResult(body.result); setLastUpdated(Date.now()); setError(''); }
       } catch (reason) { if (active) setError(reason.message); }
+      finally { if (active) timer = window.setTimeout(refresh, 60_000); }
     };
-    refresh(); const timer = window.setInterval(refresh, 60_000); return () => { active = false; window.clearInterval(timer); };
+    refresh(); return () => { active = false; if (timer) window.clearTimeout(timer); };
   }, [market, selected?.CE?.id, selected?.PE?.id, inputIsValid, levels, lots, goldmMonitoring]);
 
   const events = result?.events || []; const latestEvent = events[events.length - 1];
