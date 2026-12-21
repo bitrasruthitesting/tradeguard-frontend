@@ -336,6 +336,16 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   const executionPlan = armStatus?.plans?.find((item: any) => item.market === market);
   const selectedSymbols = selected ? [selected.CE.symbol, selected.PE.symbol] : [];
   const matchingOrders = brokerOrders.filter(order => selectedSymbols.some(symbol => String(order.symbol || '').includes(symbol)));
+  // ReadOnlyMonitor is reused while navigating between NIFTY and GOLDM. Drop
+  // the previous market's snapshot immediately so its events cannot appear in
+  // the other market's timeline while the new market is loading or stopped.
+  useEffect(() => {
+    setResult(null);
+    setLastUpdated(0);
+    setError('');
+    setBrokerOrders([]);
+    setOrdersError('');
+  }, [market, selected?.CE?.id, selected?.PE?.id]);
   return <section className="panel disabled-panel live-monitor-panel"><div className="eyebrow">{market} LIVE STRATEGY</div><h2>{market === 'NIFTY' ? 'Contract, levels and automatic orders' : 'Contract, levels and live signals'}</h2>
     <div className="live-monitor-columns"><div className="live-setup-column">
     <div className="live-date-chip"><span>Trading date · IST</span><b>{todayIST()}</b></div>
