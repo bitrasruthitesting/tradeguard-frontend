@@ -251,10 +251,10 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   const [catalog, setCatalog] = useState(null); const [expiry, setExpiry] = useState(''); const [strike, setStrike] = useState('');
   const [lots, setLots] = useState(1);
   const [savedInput, setSavedInput] = useState(null); const [levels, setLevels] = useState({ high: '', low: '', targets: ['', '', '', '', '', '', ''] });
-  const [result, setResult] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0); const [brokerOrders, setBrokerOrders] = useState<any[]>([]); const [ordersError, setOrdersError] = useState(''); const [goldmMonitoring, setGoldmMonitoring] = useState(false);
+  const [result, setResult] = useState(null); const [resultScope, setResultScope] = useState(''); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [lastUpdated, setLastUpdated] = useState(0); const [brokerOrders, setBrokerOrders] = useState<any[]>([]); const [ordersError, setOrdersError] = useState(''); const [goldmMonitoring, setGoldmMonitoring] = useState(false);
   const [armKey, setArmKey] = useState(''); const [armStatus, setArmStatus] = useState<any>(null); const [armBusy, setArmBusy] = useState(false); const [armMessage, setArmMessage] = useState('');
   useEffect(() => {
-    let active = true; const date = todayIST(); setLoading(true); setError('');
+    let active = true; const date = todayIST(); setLoading(true); setError(''); setCatalog(null); setResult(null); setResultScope(''); setBrokerOrders([]); setOrdersError('');
     Promise.all([request(`/api/market/contracts?market=${market}&date=${date}`), request(`/api/storage/inputs?scope=paper&market=${market}&date=${date}`)])
       .then(([data, saved]) => { if (!active) return; const input = saved.input; setCatalog(data); setSavedInput(input); setLots(Math.max(1, Number(input?.lots || 1))); const rawTargets = input?.targets?.some(Boolean) ? input.targets : (input?.ceTargets?.some(Boolean) ? input.ceTargets : (input?.peTargets || [])); const fallbackTargets = Array.from({ length: 7 }, (_, index) => rawTargets?.[index] ?? ''); setLevels({ high: input?.high ?? input?.ceHigh ?? '', low: input?.low ?? input?.ceLow ?? '', targets: fallbackTargets }); const selectedExpiry = data.expiries?.includes(input?.expiry) ? input.expiry : (data.expiries?.[0] || ''); const strikeWindowData = strikeWindow(data.contracts || [], selectedExpiry, data.atmReference); const selectedStrike = data.contracts?.some(item => item.expiry === selectedExpiry && String(item.strike) === String(input?.strike)) ? String(input.strike) : (strikeWindowData.atmStrike == null ? '' : String(strikeWindowData.atmStrike)); setExpiry(selectedExpiry); setStrike(selectedStrike); })
       .catch(reason => { if (active) setError(reason.message); }).finally(() => { if (active) setLoading(false); });
@@ -263,6 +263,7 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   useEffect(() => { setGoldmMonitoring(false); }, [market]);
   const strikeChoices = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null);
   const selected = strikeChoices.rows.find(item => String(item.strike) === strike) || catalog?.contracts?.find(item => item.expiry === expiry && String(item.strike) === strike) || null;
+  const monitorScope = `${market}:${selected?.CE?.id || ''}:${selected?.PE?.id || ''}`;
   const updateLevel = (key, value) => setLevels(current => ({ ...current, [key]: value }));
   const updateTarget = (index, value) => setLevels(current => ({ ...current, targets: current.targets.map((item, targetIndex) => targetIndex === index ? value : item) }));
   const strategyConfig = () => {
@@ -325,14 +326,15 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
         const pe = await request(`/api/market/candles?instrumentId=${selected.PE.id}&size=5m&from=${from}&to=${to}`);
         const config = strategyConfig();
         const body = await request('/api/paper/monitor', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify({ source: 'SAHI_LIVE_READ_ONLY', date, config, ceCandles: ce.candles || [], peCandles: pe.candles || [] }) });
-        if (active) { setResult(body.result); setLastUpdated(Date.now()); setError(''); }
+        if (active) { setResult(body.result); setResultScope(monitorScope); setLastUpdated(Date.now()); setError(''); }
       } catch (reason) { if (active) setError(reason.message); }
       finally { if (active) timer = window.setTimeout(refresh, 60_000); }
     };
     refresh(); return () => { active = false; if (timer) window.clearTimeout(timer); };
   }, [market, selected?.CE?.id, selected?.PE?.id, inputIsValid, levels, lots, goldmMonitoring]);
 
-  const events = result?.events || []; const latestEvent = events[events.length - 1];
+  const scopedResult = resultScope === monitorScope ? result : null;
+  const events = scopedResult?.events || []; const latestEvent = events[events.length - 1];
   const executionPlan = armStatus?.plans?.find((item: any) => item.market === market);
   const selectedSymbols = selected ? [selected.CE.symbol, selected.PE.symbol] : [];
   const matchingOrders = brokerOrders.filter(order => selectedSymbols.some(symbol => String(order.symbol || '').includes(symbol)));
@@ -341,6 +343,7 @@ function ReadOnlyMonitor({ market, configured }: { market: string; configured?: 
   // the other market's timeline while the new market is loading or stopped.
   useEffect(() => {
     setResult(null);
+    setResultScope('');
     setLastUpdated(0);
     setError('');
     setBrokerOrders([]);
