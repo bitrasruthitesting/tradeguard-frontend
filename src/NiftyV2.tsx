@@ -10,7 +10,7 @@ const time = (t: number) => new Date(t).toLocaleTimeString("en-IN",{timeZone:"As
 const reason = (s: string) => s?.replaceAll("_"," ").toLowerCase();
 const paise = (s: string) => Math.round(Number(s)*100);
 function saved(date: string) {
-  const blank = {expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),tradeCap:"",dailyCap:"",priorLoss:"0",fees:"",spread:"",slippage:"",volume:false};
+  const blank = {lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),tradeCap:"",dailyCap:"",priorLoss:"0",fees:"",spread:"",slippage:"",volume:false};
   try { return {...blank,...JSON.parse(localStorage.getItem(key+date) || "{}")}; }
   catch { return blank; }
 }
@@ -63,7 +63,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       const ceCandles=await load("CE"), peCandles=await load("PE");
       setBusy("Replaying four exit strategies…");
       const output=await request("/api/paper/nifty-v2",{method:"POST",headers:csrfHeaders(),body:JSON.stringify({
-        market:"NIFTY",date,contract,ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
+        market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
         targetsPaise:form.targets.map((v:string)=>v?paise(v):null),volume:form.volume,
         ...Object.fromEntries(["tradeCap","dailyCap","priorLoss","fees","spread","slippage"].map(k=>[k,Number(form[k])]))
       })});
@@ -82,15 +82,18 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
             <label>Option expiry<select value={form.expiry} onChange={e=>update({expiry:e.target.value,strike:String(strikeWindow(catalog.contracts,e.target.value,catalog.atmReference).atmStrike)})}>{catalog?.expiries.map((d:string)=><option key={d}>{d}</option>)}</select></label>
             <label>Strike · ATM ±2<select required value={form.strike} onChange={e=>update({strike:e.target.value})}><option value="">Select strike</option>{choices.rows.map((c:any)=><option key={c.strike} value={c.strike}>{strikeLabel(c,choices)}</option>)}</select></label>
           </div>
-          {contract&&<div className="contract-note">1 lot · {contract.CE.lotSize} units · Tick {price(contract.CE.tickSizePaise)} · 1m candles</div>}
+          {contract&&<div className="contract-note">{contract.CE.lotSize} units per lot · Tick {price(contract.CE.tickSizePaise)} · 1m candles</div>}
           <h3>Strategy levels · ₹</h3>
           <div className="form-grid">{field("high","High")}{field("low","Low")}
             {form.targets.map((v:string,i:number)=><label key={i}>T{i+1}{i===6?" · optional":""}<input type="number" min="0.01" step="0.01" required={i<6} value={v} onChange={e=>update({targets:form.targets.map((x:string,j:number)=>i===j?e.target.value:x)})}/></label>)}
+            <label>Lots<input type="number" required min="1" step="1" value={form.lots} onChange={e=>update({lots:e.target.value})}/>
+              {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units total</small>}
+            </label>
           </div>
           <h3>Risk and costs · ₹</h3>
           <div className="form-grid">
             {field("tradeCap","Per trade · max 3,000",3000)}{field("dailyCap","Daily · max 5,000",5000)}
-            {field("priorLoss","Earlier losses today")}{field("fees","Fees and taxes · round trip")}
+            {field("priorLoss","Earlier losses today")}{field("fees","Total fees and taxes · all lots, round trip")}
             {field("spread","Spread per unit · round trip")}{field("slippage","Slippage per unit · each side")}
           </div>
           <label className="nv-check"><input type="checkbox" checked={form.volume} onChange={e=>update({volume:e.target.checked})}/>Use reliable option volume</label>
@@ -104,7 +107,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
     </section>
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">EXIT COMPARISON</div><h2>Same entry, four exit strategies</h2></div></div>
-      <p>One lot, first fill only. B–D require 14 completed ranges and a valid stop within both budgets. A uses the existing strategy on the same one-minute data.</p>
+      <p>First fill only. All lots exit together. B–D require 14 completed ranges and a valid stop within both budgets. A uses the existing strategy on the same one-minute data.</p>
       {result&&<div className="contract-note">{result.date} · {result.bars} paired candles · {result.entry?result.side+" at "+price(result.entry)+" · "+time(result.entryTime)+" · estimated costs "+rupees(result.costs):reason(result.reason)}</div>}
       <div className="nv-table"><table><thead><tr><th>Strategy</th><th>Gross</th><th>Net</th><th>Drawdown</th><th>Capture</th></tr></thead>
         <tbody>{labels.map((label,i)=>{
@@ -121,7 +124,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       {result&&<><div className="timeline-title"><b>Replay timeline · IST</b><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> All minutes</label></div>
       <ol className="event-list">
         {result.signals.map((e:any,i:number)=><li key={"s"+i}><time>{time(e.timestamp)}</time><b>{e.type}</b><p>{e.message}</p></li>)}
-        {row&&!row.blocked&&<li><time>{time(result.entryTime)}</time><b>ENTRY</b><p>{result.side} at {price(result.entry)} · {result.quantity} units</p></li>}
+        {row&&!row.blocked&&<li><time>{time(result.entryTime)}</time><b>ENTRY</b><p>{result.side} at {price(result.entry)} · {result.lots} {result.lots===1?"lot":"lots"} · {result.quantity} units</p></li>}
         {row?.events.map((e:any,i:number)=>!all&&e.action==="HOLD"&&!e.sweep&&e.stage===(row.events[i-1]?.stage||0)&&!(e.proposals?.booking.score>=50||e.proposals?.protection.score>=50)?null:
           <li key={i}><time>{time(e.timestamp)}</time><b>{e.action} · {reason(e.reason)}</b><div>{price(e.quote)} · Stop {price(e.stop)} · T{e.stage} · Net {rupees(e.net)}
           {e.collision&&<p>Stop and target both touched. Stop evaluated first.</p>}
