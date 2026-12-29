@@ -6,7 +6,13 @@ const key = "tg-nifty-v2:";
 
 const rupees = (n: number) => n == null ? "—" : "₹" + n.toLocaleString("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
 const price = (n: number) => n == null ? "—" : rupees(n / 100);
-const time = (t: number) => new Date(t).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"});
+const time = (t: number) => new Date(t).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+function Pnl({value}:{value:number}) {
+  if(!Number.isFinite(value)) return <>—</>;
+  return <strong className={"nv-pnl "+(value>0?"gain":value<0?"loss":"")}>
+    {value>0?"Profit +":value<0?"Loss −":"Flat "}{rupees(Math.abs(value))}
+  </strong>;
+}
 const reason = (s: string) => s?.replaceAll("_"," ").toLowerCase();
 const paise = (s: string) => Math.round(Number(s)*100);
 function saved(date: string) {
@@ -71,6 +77,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
     } catch(e:any){setError(e.message)} finally{setBusy("")}
   }
 
+  const timeline=result?.events?.filter((e:any)=>all||e.type!=="HOLD")??[];
   return <div className="nv2">
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">NIFTY · V2</div><h2>Replay settings</h2></div><span className="mode-tag">PAPER ONLY</span></div>
@@ -108,18 +115,22 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       <p>Existing entry and re-entry rules with capital protection, adaptive stops and profit booking checked together every completed minute during a trade.</p>
       {result&&!result.trades&&<div className="inline-error">Update the V2 backend to run the unified replay.</div>}
       {result?.trades&&<>
-        <div className="contract-note">{result.date} · {result.bars} paired minutes · {result.trades.length} trades · {result.orders} simulated orders · Net {rupees(result.net)}</div>
+        <div className="result-heading"><div><span>Session net P&amp;L · after estimated costs</span><h3><Pnl value={result.net}/></h3></div>
+          <span>{result.date} · {result.bars} paired minutes · {result.trades.length} {result.trades.length===1?"trade":"trades"} · {result.orders} simulated orders</span></div>
         <p>Gross {rupees(result.gross)} · Estimated costs {rupees(result.costs)} · Max drawdown {rupees(result.drawdown)}</p>
         {result.reason?<p>{reason(result.reason)} · See the timeline for setup checks.</p>:
         <div className="nv-table"><table><thead><tr><th>Leg</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Net</th><th>Exit rule</th></tr></thead>
         <tbody>{result.trades.map((t:any,i:number)=><tr key={i}><td>{t.side}</td><td>{t.lots}</td>
           <td>{time(t.entryTime)}<br/>{price(t.entry)}</td><td>{time(t.exitTime)}<br/>{price(t.price)}</td>
-          <td>{rupees(t.net)}</td><td>{reason(t.reason)}</td></tr>)}</tbody></table></div>}
-        <div className="timeline-title"><b>Replay timeline · IST</b><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Include holds</label></div>
-        <ol className="event-list">{result.events.map((e:any,i:number)=>!all&&e.type==="HOLD"?null:
-          <li key={i}><time>{time(e.timestamp)}</time><b>{e.type.replaceAll("_"," ")}</b>
+          <td><Pnl value={t.net}/></td><td>{reason(t.reason)}</td></tr>)}</tbody></table></div>}
+        <div className="timeline-title">Replay timeline · IST<span>{timeline.length} events · oldest first</span><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Include holds</label></div>
+        <ol className="event-list">{timeline.map((e:any,i:number)=>
+          <li key={e.timestamp+"-"+e.type+"-"+i}><time>{time(e.timestamp)}</time><b>{e.type==="AMEND"?"TRAIL":e.type.replaceAll("_"," ")}</b>
             <div>{e.message&&<p>{e.message}</p>}
-            {e.reason&&<p>{e.side} at {price(e.quote)} · {reason(e.reason)} · Stop {price(e.stop)} · Net {rupees(e.net)}</p>}
+            {e.reason&&<p>{e.type==="EXIT"
+              ? <>{e.side} exited at {price(e.quote)} · {reason(e.reason)} · Estimated net P&amp;L </>
+              : <>{e.side} at {price(e.quote)} · {reason(e.reason)} · {e.type==="AMEND"?"Stop raised to":"Stop"} {price(e.stop)} · Open P&amp;L </>}
+              <Pnl value={e.net}/></p>}
             {e.proposals&&<details><summary>{e.regime} · Decision details</summary>
               <p>Capital protection · {reason(e.proposals.protection.reason)} · Adaptive stop · {reason(e.proposals.trail.reason)} · Profit booking · {reason(e.proposals.booking.reason)}</p>
               <p>Peak {price(e.peak)} · Targets reached {e.stage} · ATR {price(e.evidence.atr)} · RSI {e.evidence.rsi?.toFixed(1)??"—"} · ADX {e.evidence.adx?.toFixed(1)??"—"}</p>

@@ -3,11 +3,19 @@
 .nv2 fieldset{border:0;padding:0;margin:0;min-width:0}
 .nv2 .nv-date{display:grid;gap:6px;color:#9db1b7;font-size:11px;margin-bottom:12px}
 .nv2 .nv-date input{color-scheme:dark;height:36px;padding:0 10px;background:#091720;border:1px solid #2a424d;border-radius:6px;color:#e1eeec}
-.nv2 .form-grid label,.nv2 .form-grid input,.nv2 .form-grid select,.nv2 .contract-note,.nv2 .event-list li,.nv2 .event-list time,.nv2 .event-list b,.nv2 summary{font-size:11px}
+.nv2 .form-grid label,.nv2 .form-grid input,.nv2 .form-grid select,.nv2 .contract-note,.nv2 summary{font-size:11px}
 .nv2 .form-grid input,.nv2 .form-grid select{width:100%;min-width:0}
 .nv2 .form-grid label{min-width:0}
 .nv2 h3{font-size:13px;margin:18px 0 10px}
-.nv2 p,.nv2 .event-list p,.nv2 .event-list li>div{font-size:12px;line-height:1.6;color:#adc4d0;margin:6px 0}
+.nv2 p{font-size:12px;line-height:1.6;color:#adc4d0;margin:6px 0}
+.nv2 .event-list p{font-size:9px;line-height:1.5;color:#b9c7cc;margin:0;overflow-wrap:anywhere}
+.nv2 .event-list summary{font-size:9px;margin-top:5px}
+.nv2 .timeline-title{flex-wrap:wrap;gap:6px}
+.nv2 .nv-pnl{white-space:nowrap;font-variant-numeric:tabular-nums;color:#dce7e9}
+.nv2 .nv-pnl.gain{color:#80e7bd}
+.nv2 .nv-pnl.loss{color:#ff9889}
+.nv2 .event-list .nv-pnl{font-size:11px}
+.nv2 .result-heading h3{font-size:20px;margin:4px 0}
 .nv2 input[type=checkbox]{accent-color:#72daba;vertical-align:middle}
 .nv2 .nv-check{display:block;font-size:11px;margin:14px 0 3px}
 .nv2 .nv-table{overflow:auto;margin:18px 0}
