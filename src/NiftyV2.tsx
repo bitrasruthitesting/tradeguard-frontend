@@ -92,13 +92,13 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
           <h3>Strategy levels · ₹</h3>
           <div className="form-grid">{field("high","High")}{field("low","Low")}
             {form.targets.map((v:string,i:number)=><label key={i}>T{i+1}{i===6?" · optional":""}<input type="number" min="0.01" step="0.01" required={i<6} value={v} onChange={e=>update({targets:form.targets.map((x:string,j:number)=>i===j?e.target.value:x)})}/></label>)}
-            <label>Maximum lots<input type="number" required min="1" step="1" value={form.lots} onChange={e=>update({lots:e.target.value})}/>
+            <label>Lots<input type="number" required min="1" step="1" value={form.lots} onChange={e=>update({lots:e.target.value})}/>
               {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units requested</small>}
             </label>
           </div>
           <details className="assumptions">
             <summary>Automatic risk and cost estimates</summary>
-            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Lots reduce to fit risk. If one lot exceeds the budget, the setup is skipped. Option volume is used when available.</p>
+            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Valid entries use all requested lots. After each fill, a net loss of ₹3,000 on the trade or ₹5,000 for the session triggers an exit at the evaluated price. New setups remain eligible. Option volume is used when available.</p>
             <p>Standard SAHI brokerage and taxes use simulated fills and quantity. Spread is one tick per round trip and slippage is one tick per side{contract?" ("+price(contract.CE.tickSizePaise)+" per tick)":""}.</p>
           </details>
           <button className="primary-button" disabled={!contract||!!busy}>Run NIFTY V2 backtest</button>
@@ -112,7 +112,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
     <section className="panel">
       <div className="eyebrow">NIFTY V2 · ONE STRATEGY</div>
       <h2>Session results</h2>
-      <p>Existing entry and re-entry rules with capital protection, adaptive stops and profit booking checked together every completed minute during a trade.</p>
+      <p>Valid entries use all requested lots. After the fill, V2 checks net losses, adaptive stops and profit booking every completed minute. Losses can exceed the thresholds.</p>
       {result&&!result.trades&&<div className="inline-error">Update the V2 backend to run the unified replay.</div>}
       {result?.trades&&<>
         <div className="result-heading"><div><span>Session net P&amp;L · after estimated costs</span><h3><Pnl value={result.net}/></h3></div>
