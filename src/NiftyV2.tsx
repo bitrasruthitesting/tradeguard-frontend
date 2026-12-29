@@ -3,7 +3,7 @@ import "./niftyV2.css";
 import History, {readHistory, record} from "./NiftyV2History";
 
 const key = "tg-nifty-v2:";
-const labels = ["Existing strategy", "Capital protection", "Capital + adaptive stop", "All three engines"];
+
 const rupees = (n: number) => n == null ? "—" : "₹" + n.toLocaleString("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
 const price = (n: number) => n == null ? "—" : rupees(n / 100);
 const time = (t: number) => new Date(t).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"});
@@ -23,7 +23,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
   const [busy,setBusy]=useState("");
   const [history,setHistory]=useState(readHistory);
   const [result,setResult]=useState<any>();
-  const [variant,setVariant]=useState(3);
+
   const [retry,setRetry]=useState(0);
   const [all,setAll]=useState(false);
   useEffect(()=>{
@@ -66,11 +66,11 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
         targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true
       })});
-      setResult(output);setVariant(3);setAll(false);
+      setResult(output);setAll(false);
       setHistory(record(history,output,form));
     } catch(e:any){setError(e.message)} finally{setBusy("")}
   }
-  const row=result?.variants[variant];
+
   return <div className="nv2">
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">NIFTY · V2</div><h2>Replay settings</h2></div><span className="mode-tag">PAPER ONLY</span></div>
@@ -85,13 +85,13 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
           <h3>Strategy levels · ₹</h3>
           <div className="form-grid">{field("high","High")}{field("low","Low")}
             {form.targets.map((v:string,i:number)=><label key={i}>T{i+1}{i===6?" · optional":""}<input type="number" min="0.01" step="0.01" required={i<6} value={v} onChange={e=>update({targets:form.targets.map((x:string,j:number)=>i===j?e.target.value:x)})}/></label>)}
-            <label>Lots<input type="number" required min="1" step="1" value={form.lots} onChange={e=>update({lots:e.target.value})}/>
-              {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units total</small>}
+            <label>Maximum lots<input type="number" required min="1" step="1" value={form.lots} onChange={e=>update({lots:e.target.value})}/>
+              {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units requested</small>}
             </label>
           </div>
           <details className="assumptions">
             <summary>Automatic risk and cost estimates</summary>
-            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Option volume is used when available.</p>
+            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Lots reduce to fit risk. If one lot exceeds the budget, the setup is skipped. Option volume is used when available.</p>
             <p>Standard SAHI brokerage and taxes use simulated fills and quantity. Spread is one tick per round trip and slippage is one tick per side{contract?" ("+price(contract.CE.tickSizePaise)+" per tick)":""}.</p>
           </details>
           <button className="primary-button" disabled={!contract||!!busy}>Run NIFTY V2 backtest</button>
@@ -103,38 +103,32 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       <p>V2 settings are saved by replay date in this browser. No broker orders or journal entries.</p>
     </section>
     <section className="panel">
-      <div className="panel-heading"><div><div className="eyebrow">EXIT COMPARISON</div><h2>Same entry, four exit strategies</h2></div></div>
-      <p>First fill only. All lots exit together. B–D require 14 completed ranges and a valid stop within both budgets. A uses the existing strategy on the same one-minute data.</p>
-      {result&&<div className="contract-note">{result.date} · {result.bars} paired candles · {result.entry?result.side+" at "+price(result.entry)+" · "+time(result.entryTime)+" · planned costs "+rupees(result.costs):reason(result.reason)}</div>}
-      <div className="nv-table"><table><thead><tr><th>Strategy</th><th>Gross</th><th>Net</th><th>Drawdown</th><th>Capture</th></tr></thead>
-        <tbody>{labels.map((label,i)=>{
-          const v=result?.variants[i],exit=v?.exit;
-          return <tr key={label} className={i===variant?"chosen":""}><td><button type="button" aria-pressed={i===variant} onClick={()=>setVariant(i)}>{String.fromCharCode(65+i)} · {label}</button></td>
-          {v?.blocked?<td colSpan={4}>{reason(v.blocked)}</td>:<><td>{rupees(exit?.gross)}</td><td>{rupees(exit?.net)}</td><td>{rupees(v?.drawdown)}</td><td>{exit?.capture!=null?exit.capture+"%":"—"}</td></>}</tr>
-        })}</tbody></table></div>
-      {row&&<><h3>{labels[variant]}</h3>
-        {row.blocked?<div className="inline-error">No simulated entry · {reason(row.blocked)}. {result.gate.risk!=null?"Planned risk "+rupees(result.gate.risk):"Check prior candles and structure."}</div>:
-        <><div className="metric-grid">{[["Initial stop",price(row.initial)],["Last stop",price(row.active)],["Peak",price(row.peak)],["Exit",price(row.exit.price)]].map(([k,v])=><div className="metric-card" key={k}><span>{k}</span><b>{v}</b></div>)}</div>
-        <p>Estimated round trip {rupees(row.exit.costs)} · Fees and taxes {rupees(row.exit.fees)} · Spread and slippage {rupees(row.exit.costs-row.exit.fees)}</p>
-        <p>{time(row.exit.timestamp)} · {reason(row.exit.reason)} · Giveback {row.exit.giveback} points · Next target within 15m {row.exit.laterTarget==null?"unknown":row.exit.laterTarget?"yes":"no"}</p>
-        <p>Effective targets · {result.targets.map(price).join(" / ")||"None"}</p></>}
+      <div className="eyebrow">NIFTY V2 · ONE STRATEGY</div>
+      <h2>Session results</h2>
+      <p>Existing entry and re-entry rules with capital protection, adaptive stops and profit booking checked together every completed minute during a trade.</p>
+      {result&&!result.trades&&<div className="inline-error">Update the V2 backend to run the unified replay.</div>}
+      {result?.trades&&<>
+        <div className="contract-note">{result.date} · {result.bars} paired minutes · {result.trades.length} trades · {result.orders} simulated orders · Net {rupees(result.net)}</div>
+        <p>Gross {rupees(result.gross)} · Estimated costs {rupees(result.costs)} · Max drawdown {rupees(result.drawdown)}</p>
+        {result.reason?<p>{reason(result.reason)} · See the timeline for setup checks.</p>:
+        <div className="nv-table"><table><thead><tr><th>Leg</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Net</th><th>Exit rule</th></tr></thead>
+        <tbody>{result.trades.map((t:any,i:number)=><tr key={i}><td>{t.side}</td><td>{t.lots}</td>
+          <td>{time(t.entryTime)}<br/>{price(t.entry)}</td><td>{time(t.exitTime)}<br/>{price(t.price)}</td>
+          <td>{rupees(t.net)}</td><td>{reason(t.reason)}</td></tr>)}</tbody></table></div>}
+        <div className="timeline-title"><b>Replay timeline · IST</b><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Include holds</label></div>
+        <ol className="event-list">{result.events.map((e:any,i:number)=>!all&&e.type==="HOLD"?null:
+          <li key={i}><time>{time(e.timestamp)}</time><b>{e.type.replaceAll("_"," ")}</b>
+            <div>{e.message&&<p>{e.message}</p>}
+            {e.reason&&<p>{e.side} at {price(e.quote)} · {reason(e.reason)} · Stop {price(e.stop)} · Net {rupees(e.net)}</p>}
+            {e.proposals&&<details><summary>{e.regime} · Decision details</summary>
+              <p>Capital protection · {reason(e.proposals.protection.reason)} · Adaptive stop · {reason(e.proposals.trail.reason)} · Profit booking · {reason(e.proposals.booking.reason)}</p>
+              <p>Peak {price(e.peak)} · Targets reached {e.stage} · ATR {price(e.evidence.atr)} · RSI {e.evidence.rsi?.toFixed(1)??"—"} · ADX {e.evidence.adx?.toFixed(1)??"—"}</p>
+              <p>{e.evidence.tags?.join(" · ")}</p>
+              {Object.entries(e.evidence.patterns||{}).filter(([,v])=>v).map(([k,v]:any)=><p key={k}>{k} · {typeof v==="string"?v:v.confirmed?"confirmed":"forming"}</p>)}
+            </details>}</div></li>)}</ol>
       </>}
-      {result&&<><div className="timeline-title"><b>Replay timeline · IST</b><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> All minutes</label></div>
-      <ol className="event-list">
-        {result.signals.map((e:any,i:number)=><li key={"s"+i}><time>{time(e.timestamp)}</time><b>{e.type}</b><p>{e.message}</p></li>)}
-        {row&&!row.blocked&&<li><time>{time(result.entryTime)}</time><b>ENTRY</b><p>{result.side} at {price(result.entry)} · {result.lots} {result.lots===1?"lot":"lots"} · {result.quantity} units</p></li>}
-        {row?.events.map((e:any,i:number)=>!all&&e.action==="HOLD"&&!e.sweep&&e.stage===(row.events[i-1]?.stage||0)&&!(e.proposals?.booking.score>=50||e.proposals?.protection.score>=50)?null:
-          <li key={i}><time>{time(e.timestamp)}</time><b>{e.action} · {reason(e.reason)}</b><div>{price(e.quote)} · Stop {price(e.stop)} · T{e.stage} · Net {rupees(e.net)}
-          {e.collision&&<p>Stop and target both touched. Stop evaluated first.</p>}
-          {e.proposals&&<details><summary>{e.regime} · Capital {e.proposals.protection.score??"—"} · Profit {e.proposals.booking.score??"—"}</summary>
-          <p>ATR {price(e.atr)} · RSI {e.rsi?.toFixed(1)??"—"} · ADX {e.adx?.toFixed(1)??"—"} · {e.tags?.join(", ")}</p>
-          <p>Peak {price(e.peak)} · Retention {e.proposals.booking.retention!=null?Math.round(e.proposals.booking.retention*100)+"%":"—"} · Giveback threshold {price(e.proposals.booking.threshold)}</p>
-          <p>{Object.entries(e.evidence||{}).filter(([,v])=>v===true).map(([k])=>k).join(" · ")}</p>
-          {Object.entries(e.proposals).map(([key,v]:any)=><p key={key}>{key} · {reason(v.reason)}</p>)}
-          {Object.entries(e.patterns||{}).filter(([,v])=>v).map(([key,v]:any)=><p key={key}>{key} · {typeof v==="string"?v:v.confirmed?"confirmed":"forming"}</p>)}</details>}</div></li>)}
-      </ol></>}
-      <History history={history} labels={labels}/>
-      <details className="assumptions"><summary>Replay assumptions</summary><p>09:15–15:30 IST. ATR warmup uses 15 closed candles. First possible fill at 09:30 IST. No entries from 15:15. Closed 1m bars, 3m confirmation, 5m structure and 15m context. OHLC approximates execution. No bid/ask ticks or IV. Stop wins ambiguous bars. Costs are deducted once. Open trades are marked at the final close. Capture is gross points divided by maximum favorable movement. Drawdown uses the simulated peak and subsequent marks.</p></details>
+      <History history={history}/>
+      <details className="assumptions"><summary>Replay assumptions</summary><p>09:15–15:30 IST. First possible fill after 15 minutes of warmup. No new entries from 15:15. Closed 1m candles with 3m confirmation, 5m structure and 15m context. Stops take priority on ambiguous bars. All lots exit together at the last target, an earlier exit signal or the final available close. OHLC estimates cannot reproduce tick order, bid/ask or IV. Gaps can exceed planned risk.</p></details>
     </section>
   </div>;
 }
