@@ -1344,6 +1344,7 @@ function ReadOnlyMonitor({
   const [goldmMonitoring, setGoldmMonitoring] = useState(false);
   const [armKey, setArmKey] = useState("");
   const [armStatus, setArmStatus] = useState<any>(null);
+  const [dynamicStrikes,setDynamicStrikes] = useState(true);
   const [armBusy, setArmBusy] = useState(false);
   const [armMessage, setArmMessage] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
@@ -1426,7 +1427,10 @@ function ReadOnlyMonitor({
       (item) => item.expiry === expiry && String(item.strike) === strike,
     ) ||
     null;
-  const monitorScope = `${market}:${selected?.CE?.id || ""}:${selected?.PE?.id || ""}`;
+  const executionPlan = armStatus?.plans?.find((item:any)=>item.market===market && item.date===todayIST());
+  const monitored = executionPlan?.monitoredPair ?? selected;
+  const pick = executionPlan?.strikeSelection;
+  const monitorScope = `${market}:${monitored?.CE?.id || ""}:${monitored?.PE?.id || ""}`;
   const updateLevel = (key, value) =>
     setLevels((current) => ({ ...current, [key]: value }));
   const updateTarget = (index, value) =>
@@ -1588,9 +1592,13 @@ function ReadOnlyMonitor({
       active = false;
       window.clearInterval(timer);
     };
-  }, [selected?.CE?.symbol, selected?.PE?.symbol]);
+  }, [monitored?.CE?.symbol, monitored?.PE?.symbol]);
 
   const armAutomaticExecution = async () => {
+    if(market==="NIFTY" && dynamicStrikes && !armStatus?.supportsNiftyV1Strikes){
+      setArmMessage("Dynamic V1 selection unavailable. Check the VPS backend version and connection before arming.");
+      return;
+    }
     if (!selected || !inputIsValid) {
       setArmMessage("Enter High, Low and six targets before arming.");
       return;
@@ -1608,7 +1616,7 @@ function ReadOnlyMonitor({
         headers: csrfHeaders(),
         body: JSON.stringify({
           key: armKey,
-          plan: { market, config, contract: selected },
+          plan: { market, config, contract: selected, dynamicStrikes:market==="NIFTY"&&dynamicStrikes },
         }),
       });
       setArmMessage(body.plan?.message || "Live execution armed.");
@@ -1649,10 +1657,10 @@ function ReadOnlyMonitor({
         // Keep the paired history requests sequential. The backend also applies
         // a shared SAHI request queue for this preview and the live executor.
         const ce = await request(
-          `/api/market/candles?instrumentId=${selected.CE.id}&size=5m&from=${from}&to=${to}`,
+          `/api/market/candles?instrumentId=${monitored.CE.id}&size=5m&from=${from}&to=${to}`,
         );
         const pe = await request(
-          `/api/market/candles?instrumentId=${selected.PE.id}&size=5m&from=${from}&to=${to}`,
+          `/api/market/candles?instrumentId=${monitored.PE.id}&size=5m&from=${from}&to=${to}`,
         );
         const config = strategyConfig();
         const body = await request("/api/paper/monitor", {
@@ -1694,8 +1702,8 @@ function ReadOnlyMonitor({
     };
   }, [
     market,
-    selected?.CE?.id,
-    selected?.PE?.id,
+    monitored?.CE?.id,
+    monitored?.PE?.id,
     inputIsValid,
     levels,
     lots,
@@ -1706,11 +1714,8 @@ function ReadOnlyMonitor({
   const scopedResult = resultScope === monitorScope ? result : null;
   const events = scopedResult?.events || [];
   const latestEvent = events[events.length - 1];
-  const executionPlan = armStatus?.plans?.find(
-    (item: any) => item.market === market,
-  );
-  const selectedSymbols = selected
-    ? [selected.CE.symbol, selected.PE.symbol]
+  const selectedSymbols = monitored
+    ? [monitored.CE.symbol, monitored.PE.symbol]
     : [];
   const matchingOrders = brokerOrders.filter((order) =>
     selectedSymbols.some((symbol) =>
@@ -1882,6 +1887,11 @@ function ReadOnlyMonitor({
                 ? "AUTOMATIC SAHI ORDER EXECUTION"
                 : "GOLDM LIVE SIGNAL MONITOR"}
             </div>
+            {market==="NIFTY" && <label className="live-plan-state" style={{display:"block"}}>
+              <input type="checkbox" checked={executionPlan?.dynamicStrikes??dynamicStrikes} disabled={armBusy||!!executionPlan}
+                onChange={event=>setDynamicStrikes(event.target.checked)}/> Dynamic V1 strikes · ATM, 1 ITM or 2 ITM
+              <br/>Your selected pair starts the scan. Automatic orders may use another strike in the same expiry with your exact levels. Missing Greeks or stale quotes pause selection.
+            </label>}
             {market === "NIFTY" ? (
               <div className="live-arm-layout">
                 <label>
@@ -1907,9 +1917,9 @@ function ReadOnlyMonitor({
                     type="button"
                     className="primary-button"
                     onClick={armAutomaticExecution}
-                    disabled={armBusy}
+                    disabled={armBusy||!!executionPlan}
                   >
-                    {armBusy ? "Starting…" : "Arm NIFTY automatic orders"}
+                    {armBusy ? "Starting…" : executionPlan ? "NIFTY armed" : "Arm NIFTY automatic orders"}
                   </button>
                   {armStatus?.arm?.armed && (
                     <button
@@ -1986,6 +1996,11 @@ function ReadOnlyMonitor({
               </time>
             </div>
           </div>
+          {market==="NIFTY" && executionPlan?.dynamicStrikes && <div className="contract-note">
+            V1 · {pick ? <>Last selection {pick.strike} {pick.side} · {pick.label} · {pick.expiry} · {new Date(pick.at).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"})} IST
+              <br/>Delta {pick.greeks.delta} · Gamma {pick.greeks.gamma} · Theta {pick.greeks.theta} · Vega {pick.greeks.vega}</> : "Waiting for a qualifying setup"}
+            <br/>Monitoring {monitored.CE.symbol} / {monitored.PE.symbol}
+          </div>}
           {market === "NIFTY" && executionPlan && (
             <p
               className={
