@@ -191,8 +191,8 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
       <div className="form-grid two-col">
         <label>High entry level<input inputMode="decimal" value={form.high} onChange={event => update('high', event.target.value)} placeholder="e.g. 210.00" /></label>
         <label>Low level<input inputMode="decimal" value={form.low} onChange={event => update('low', event.target.value)} placeholder="e.g. 147.00" /></label>
-        <label>Lots<input type="number" min="1" max="100" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /><small>{UNITS_PER_LOT[market]} units per lot · {Number(form.lots || 1) * UNITS_PER_LOT[market]} units requested</small></label>
         {form.targets.map((target, index) => <label key={index}>T{index + 1}{index === 6 ? ' · optional' : ''}<input inputMode="decimal" value={target} onChange={event => update('targets', form.targets.map((item, targetIndex) => targetIndex === index ? event.target.value : item))} placeholder={`Target ${index + 1}`} /></label>)}
+        <label>Lots<input type="number" min="1" max="100" step="1" value={form.lots} onChange={event => update('lots', event.target.value)} /><small>{UNITS_PER_LOT[market]} units per lot · {Number(form.lots || 1) * UNITS_PER_LOT[market]} units requested</small></label>
       </div>
       <div className="risk-note"><ShieldCheck size={15} />A valid signal will not be skipped for per-trade/day risk, low reward/risk, or exhausted targets. The initial stop sits below the lowest of configured Low, recent swing Low, and 2×ATR; it is not forced inside the ₹3,000/₹1,000 cap. Target trailing can tighten it later. Estimated risk may exceed the cap; gaps can exceed the stop.</div>
       <div className="form-grid form-grid-risk hidden-risk-controls" aria-hidden="true">
