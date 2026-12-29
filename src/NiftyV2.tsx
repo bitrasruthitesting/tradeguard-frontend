@@ -10,8 +10,8 @@ const time = (t: number) => new Date(t).toLocaleTimeString("en-IN",{timeZone:"As
 const reason = (s: string) => s?.replaceAll("_"," ").toLowerCase();
 const paise = (s: string) => Math.round(Number(s)*100);
 function saved(date: string) {
-  const blank = {lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),tradeCap:"",dailyCap:"",priorLoss:"0",fees:"",spread:"",slippage:"",volume:false};
-  try { return {...blank,...JSON.parse(localStorage.getItem(key+date) || "{}")}; }
+  const blank = {lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill("")};
+  try { const values=JSON.parse(localStorage.getItem(key+date) || "{}"); return Object.fromEntries(Object.entries(blank).map(([k,v])=>[k,values[k]??v])); }
   catch { return blank; }
 }
 
@@ -64,8 +64,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       setBusy("Replaying four exit strategies…");
       const output=await request("/api/paper/nifty-v2",{method:"POST",headers:csrfHeaders(),body:JSON.stringify({
         market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
-        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),volume:form.volume,
-        ...Object.fromEntries(["tradeCap","dailyCap","priorLoss","fees","spread","slippage"].map(k=>[k,Number(form[k])]))
+        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true
       })});
       setResult(output);setVariant(3);setAll(false);
       setHistory(record(history,output,form));
@@ -90,13 +89,11 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
               {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units total</small>}
             </label>
           </div>
-          <h3>Risk and costs · ₹</h3>
-          <div className="form-grid">
-            {field("tradeCap","Per trade · max 3,000",3000)}{field("dailyCap","Daily · max 5,000",5000)}
-            {field("priorLoss","Earlier losses today")}{field("fees","Total fees and taxes · all lots, round trip")}
-            {field("spread","Spread per unit · round trip")}{field("slippage","Slippage per unit · each side")}
-          </div>
-          <label className="nv-check"><input type="checkbox" checked={form.volume} onChange={e=>update({volume:e.target.checked})}/>Use reliable option volume</label>
+          <details className="assumptions">
+            <summary>Automatic risk and cost estimates</summary>
+            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Option volume is used when available.</p>
+            <p>Standard SAHI brokerage and taxes use simulated fills and quantity. Spread is one tick per round trip and slippage is one tick per side{contract?" ("+price(contract.CE.tickSizePaise)+" per tick)":""}.</p>
+          </details>
           <button className="primary-button" disabled={!contract||!!busy}>Run NIFTY V2 backtest</button>
         </fieldset>
       </form>
@@ -108,7 +105,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
     <section className="panel">
       <div className="panel-heading"><div><div className="eyebrow">EXIT COMPARISON</div><h2>Same entry, four exit strategies</h2></div></div>
       <p>First fill only. All lots exit together. B–D require 14 completed ranges and a valid stop within both budgets. A uses the existing strategy on the same one-minute data.</p>
-      {result&&<div className="contract-note">{result.date} · {result.bars} paired candles · {result.entry?result.side+" at "+price(result.entry)+" · "+time(result.entryTime)+" · estimated costs "+rupees(result.costs):reason(result.reason)}</div>}
+      {result&&<div className="contract-note">{result.date} · {result.bars} paired candles · {result.entry?result.side+" at "+price(result.entry)+" · "+time(result.entryTime)+" · planned costs "+rupees(result.costs):reason(result.reason)}</div>}
       <div className="nv-table"><table><thead><tr><th>Strategy</th><th>Gross</th><th>Net</th><th>Drawdown</th><th>Capture</th></tr></thead>
         <tbody>{labels.map((label,i)=>{
           const v=result?.variants[i],exit=v?.exit;
@@ -118,6 +115,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       {row&&<><h3>{labels[variant]}</h3>
         {row.blocked?<div className="inline-error">No simulated entry · {reason(row.blocked)}. {result.gate.risk!=null?"Planned risk "+rupees(result.gate.risk):"Check prior candles and structure."}</div>:
         <><div className="metric-grid">{[["Initial stop",price(row.initial)],["Last stop",price(row.active)],["Peak",price(row.peak)],["Exit",price(row.exit.price)]].map(([k,v])=><div className="metric-card" key={k}><span>{k}</span><b>{v}</b></div>)}</div>
+        <p>Estimated round trip {rupees(row.exit.costs)} · Fees and taxes {rupees(row.exit.fees)} · Spread and slippage {rupees(row.exit.costs-row.exit.fees)}</p>
         <p>{time(row.exit.timestamp)} · {reason(row.exit.reason)} · Giveback {row.exit.giveback} points · Next target within 15m {row.exit.laterTarget==null?"unknown":row.exit.laterTarget?"yes":"no"}</p>
         <p>Effective targets · {result.targets.map(price).join(" / ")||"None"}</p></>}
       </>}
