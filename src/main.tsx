@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, BookOpen, ChartNoAxesCombined, CircleDollarSign, Database, LockKeyhole, LogOut, PanelLeftClose, PanelLeftOpen, ShieldCheck } from 'lucide-react';
+import { Activity, BookOpen, CalendarDays, ChartNoAxesCombined, CircleDollarSign, Database, LockKeyhole, LogOut, PanelLeftClose, PanelLeftOpen, ShieldCheck } from 'lucide-react';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : 'https://api.nifty-dashboard.in');
@@ -85,6 +85,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
 function MarketBacktest({ market, onFinished }: { market: string; onFinished?: () => void }) {
   const [form, setForm] = useState({ date: todayIST(), candleSize: '5m', expiry: '', strike: '', high: '', low: '', targets: ['', '', '', '', '', '', ''], lots: '1', lotSize: '', tickSize: '', priceMultiplier: '1', charges: '', slippage: '0', spread: '0', maxTrades: '20', maxOrders: '30', cooldownBars: '2', minRewardRisk: '1.5' });
+  const replayDateRef = useRef<HTMLInputElement>(null);
   const [catalog, setCatalog] = useState(null); const [sourceMode, setSourceMode] = useState('sahi'); const [ceFile, setCeFile] = useState(null); const [peFile, setPeFile] = useState(null);
   const [result, setResult] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [status, setStatus] = useState('');
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }));
@@ -175,7 +176,7 @@ function MarketBacktest({ market, onFinished }: { market: string; onFinished?: (
     <div className="panel-heading"><div><div className="eyebrow">{market} PAPER REPLAY</div><h2>{market === 'NIFTY' ? 'Nifty' : 'Gold Mini'} backtest</h2></div><span className="mode-tag">NO BROKER ORDERS</span></div>
     <form onSubmit={run}>
       <div className="form-grid">
-        <label>Replay date<input type="date" value={form.date} onChange={event => update('date', event.target.value)} required /></label>
+        <label>Replay date<span className="date-picker-control"><input ref={replayDateRef} type="date" value={form.date} onChange={event => update('date', event.target.value)} required /><button type="button" aria-label={`Choose ${market} replay date`} title="Choose replay date" onClick={() => { const input = replayDateRef.current as (HTMLInputElement & { showPicker?: () => void }) | null; try { if (input?.showPicker) input.showPicker(); else input?.focus(); } catch { input?.focus(); } }}><CalendarDays size={15} /></button></span></label>
         <label>Candle interval<select value={form.candleSize} onChange={event => update('candleSize', event.target.value)}>{['1m', '3m', '5m', '15m', '30m', '1h'].map(size => <option key={size}>{size}</option>)}</select></label>
         <label>Option expiry<select value={form.expiry} onChange={event => { const expiry = event.target.value; const window = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null); update('expiry', expiry); update('strike', window.atmStrike == null ? '' : String(window.atmStrike)); }}><option value="">{catalog ? 'Select expiry' : 'Loading contracts…'}</option>{expiries.map(expiry => <option key={expiry}>{expiry}</option>)}</select></label>
         <label>Strike · 2 ITM / ATM / 2 OTM<select value={form.strike} onChange={event => update('strike', event.target.value)}><option value="">{catalog?.atmReference == null ? 'ATM reference unavailable' : 'Select a strike'}</option>{strikes.rows.map(contract => <option key={contract.strike} value={contract.strike}>{strikeLabel(contract, strikes)}</option>)}</select></label>
