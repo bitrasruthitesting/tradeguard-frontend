@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import "./styles.css";
+const NiftyV2 = React.lazy(() => import("./NiftyV2"));
 
 const API =
   import.meta.env.VITE_API_URL ||
@@ -1151,6 +1152,8 @@ function App() {
             icon={<ChartNoAxesCombined size={17} />}
             label="Backtesting"
           />
+          <NavButton id="nifty-v2" active={page} onClick={navigatePage}
+            icon={<ChartNoAxesCombined size={17} />} label="Nifty V2 Backtest" />
           <NavButton
             id="nifty"
             active={page}
@@ -1217,6 +1220,7 @@ function App() {
               {
                 {
                   backtest: "Backtesting",
+                  "nifty-v2": "Nifty V2 Backtest",
                   nifty: "Nifty Live Monitor",
                   goldm: "GoldM Live Monitor",
                   journal: "Trading Journal",
@@ -1233,6 +1237,11 @@ function App() {
         </header>
         {healthError && (
           <div className="inline-error global-error">{healthError}</div>
+        )}
+        {page === "nifty-v2" && (
+          <React.Suspense fallback={<p>Loading Nifty V2…</p>}>
+            <NiftyV2 {...{ request, csrfHeaders, todayIST, strikeWindow, strikeLabel }} />
+          </React.Suspense>
         )}
         {page === "backtest" && (
           <div className="backtest-layout">
