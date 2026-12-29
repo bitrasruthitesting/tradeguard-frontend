@@ -99,7 +99,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
         targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true,dynamic:form.dynamic,spotCandles,alternatives
       })});
-      if(form.dynamic&&!output.comparison)throw Error("Update the V2 backend for automatic strike selection.");
+      if(form.dynamic&&output.dynamic!==true&&!output.comparison)throw Error("Update the V2 backend for automatic strike selection.");
       setResult(output);setAll(false);
       setHistory(record(history,output,form));
     } catch(e:any){setError(e.message)} finally{setBusy("")}
@@ -118,7 +118,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
           </div>
           {contract&&<div className="contract-note">{contract.CE.lotSize} units per lot · Tick {price(contract.CE.tickSizePaise)} · 1m candles</div>}
           <label className="nv-check"><input type="checkbox" checked={form.dynamic} onChange={e=>update({dynamic:e.target.checked})}/> Automatic strike selection · ATM / 1 ITM / 2 ITM</label>
-          {form.dynamic&&<p>Enter levels for your reference strike only. At each setup, V2 estimates other levels from the median premium ratio over the previous five minutes, separately for CE and PE. The selected strike stays fixed through exit.</p>}
+          {form.dynamic&&<p>Enter levels for your reference strike only. At each setup, V2 estimates other levels from the median premium ratio over the previous five minutes, separately for CE and PE. V2 ranks eligible strikes using momentum, relative volume, candle strength, price structure and estimated index sensitivity. The selected strike stays fixed through exit.</p>}
           <h3>Strategy levels · ₹</h3>
           <div className="form-grid">{field("high","High")}{field("low","Low")}
             {form.targets.map((v:string,i:number)=><label key={i}>T{i+1}{i===6?" · optional":""}<input type="number" min="0.01" step="0.01" required={i<6} value={v} onChange={e=>update({targets:form.targets.map((x:string,j:number)=>i===j?e.target.value:x)})}/></label>)}
@@ -148,11 +148,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         <div className="result-heading"><div><span>Session net P&amp;L · after estimated costs</span><h3><Pnl value={result.net}/></h3></div>
           <span>{result.date} · {result.bars} paired minutes · {result.trades.length} {result.trades.length===1?"trade":"trades"} · {result.orders} simulated orders</span></div>
         <p>Gross {rupees(result.gross)} · Estimated costs {rupees(result.costs)} · Max drawdown {rupees(result.drawdown)}</p>
-        {result.comparison&&<><h3>Strike comparison · reference {form.strike}</h3>
-          <div className="nv-table"><table><thead><tr><th>Selection</th><th>Trades</th><th>Net P&amp;L</th><th>Max drawdown</th></tr></thead>
-          <tbody>{result.comparison.map((r:any)=><tr key={r.label} className={r.label==="Automatic"?"chosen":""}><td>{r.label}</td><td>{r.count}</td><td><Pnl value={r.net}/></td><td>{rupees(r.drawdown)}</td></tr>)}</tbody></table></div>
-          <p>ATM uses the NIFTY close at each signal. Scores use momentum, relative volume, price structure, candle strength and historical sensitivity to the index. No recorded Greeks or future returns are used.</p>
-          <h3>Automatic trades</h3></>}
+        <h3>{form.dynamic?"Automatically selected trades":"Reference strike trades"}</h3>
         {result.reason?<p>{reason(result.reason)} · See the timeline for setup checks.</p>:
         <div className="nv-table"><table><thead><tr><th>Leg</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Net</th><th>Exit rule</th></tr></thead>
         <tbody>{result.trades.map((t:any,i:number)=><tr key={i}><td>{t.strike} {t.side}<br/>{t.selection?.label}</td><td>{t.lots}</td>
@@ -163,7 +159,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
           <li key={e.timestamp+"-"+e.type+"-"+i}><time>{time(e.timestamp)}</time><b>{e.type==="AMEND"?"TRAIL":e.type.replaceAll("_"," ")}</b>
             <div>{e.message&&<p>{e.message}</p>}
             {e.selection&&<details><summary>Why this strike?</summary>
-              <p>NIFTY {e.selection.spot} · Eligible scores {e.selection.candidates.map((c:any)=>c.strike+" ("+c.label+") "+c.score).join(" / ")}</p>
+              <p>NIFTY {e.selection.spot} · Selected {e.selection.strike} {e.selection.side} ({e.selection.label})</p>
               <p>Momentum {e.selection.momentum.toFixed(2)} ranges · Relative volume {e.selection.volume?.toFixed(2)??"—"} · Estimated sensitivity {e.selection.sensitivity?.toFixed(2)??"—"}</p>
               <p>Opposite leg Low {price(e.selection.legs[e.selection.side==="CE"?"PE":"CE"].lowPaise)}</p>
             </details>}
