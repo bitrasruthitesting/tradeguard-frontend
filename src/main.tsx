@@ -1593,13 +1593,17 @@ function ReadOnlyMonitor({
         body.message ||
           "SAHI position, protective stop and target synchronized.",
       );
-      await refreshExecutionStatus();
-      const orders = await request("/api/live/orders");
-      setBrokerOrders(orders.orders || []);
-      setOrdersError("");
     } catch (reason) {
       setSyncMessage(reason.message);
     } finally {
+      void refreshExecutionStatus();
+      try {
+        const orders = await request("/api/live/orders");
+        setBrokerOrders(orders.orders || []);
+        setOrdersError("");
+      } catch (reason) {
+        setOrdersError(reason.message);
+      }
       setSyncBusy(false);
     }
   };
@@ -1609,7 +1613,7 @@ function ReadOnlyMonitor({
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!selected) return undefined;
+    if (!monitored) return undefined;
     let active = true;
     const refresh = async () => {
       try {
@@ -1750,13 +1754,13 @@ function ReadOnlyMonitor({
   const scopedResult = resultScope === monitorScope ? result : null;
   const events = scopedResult?.events || [];
   const latestEvent = events[events.length - 1];
+  const normalizeSymbol = (value: unknown) => String(value || "").trim().toUpperCase();
   const selectedSymbols = monitored
-    ? [monitored.CE.symbol, monitored.PE.symbol]
+    ? [monitored.CE.symbol, monitored.PE.symbol].map(normalizeSymbol).filter(Boolean)
     : [];
+  const needsReview = /RECONCIL|PROTECTION_FAILED/.test(executionPlan?.state || "");
   const matchingOrders = brokerOrders.filter((order) =>
-    selectedSymbols.some((symbol) =>
-      String(order.symbol || "").includes(symbol),
-    ),
+    selectedSymbols.includes(normalizeSymbol(order.symbol || order.trading_symbol)),
   );
   // ReadOnlyMonitor is reused while navigating between NIFTY and GOLDM. Drop
   // the previous market's snapshot immediately so its events cannot appear in
@@ -1768,7 +1772,7 @@ function ReadOnlyMonitor({
     setError("");
     setBrokerOrders([]);
     setOrdersError("");
-  }, [market, selected?.CE?.id, selected?.PE?.id]);
+  }, [market, monitored?.CE?.id, monitored?.PE?.id]);
   return (
     <section className="panel disabled-panel live-monitor-panel">
       <div className="eyebrow">{market} LIVE STRATEGY</div>
@@ -2096,7 +2100,7 @@ function ReadOnlyMonitor({
           <details className="live-broker-orders-disclosure">
             <summary>
               <span>BUY/SELL order history</span>
-              <span>{matchingOrders.length} orders</span>
+              <span>{ordersError || (needsReview && !matchingOrders.length) ? "Unverified" : matchingOrders.length + " orders"}</span>
             </summary>
             <div className="live-broker-orders-scroll">
               <div className="live-broker-order-list">
@@ -2136,7 +2140,7 @@ function ReadOnlyMonitor({
                             · {order.status || "—"}
                           </b>
                           <span>
-                            {order.symbol} · ID {order.order_id || "—"} ·{" "}
+                            {order.symbol || order.trading_symbol} · ID {order.order_id || "—"} ·{" "}
                             {order.order_type || order.type || "—"} ·{" "}
                             {Number(order.filled_qty || 0)}/
                             {Number(order.qty || 0)} filled · avg{" "}
@@ -2156,7 +2160,7 @@ function ReadOnlyMonitor({
                       ))
                   : !ordersError && (
                       <p className="live-timeline-empty">
-                        {selected
+                        {needsReview ? "Verify the position and pending exits directly in SAHI. Automatic trailing is unconfirmed." : monitored
                           ? "No SAHI orders for this selected contract today."
                           : "Select a contract to load its orders."}
                       </p>
