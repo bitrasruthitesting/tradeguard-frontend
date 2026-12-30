@@ -1345,6 +1345,8 @@ function ReadOnlyMonitor({
   const [armKey, setArmKey] = useState("");
   const [armStatus, setArmStatus] = useState<any>(null);
   const [dynamicStrikes,setDynamicStrikes] = useState(true);
+  const [atmRetry,setAtmRetry] = useState(0);
+  const [checkingAtm,setCheckingAtm] = useState(false);
   const [armBusy, setArmBusy] = useState(false);
   const [armMessage, setArmMessage] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
@@ -1413,6 +1415,37 @@ function ReadOnlyMonitor({
       active = false;
     };
   }, [market]);
+  // The dated catalogue may arrive before the first five-minute bar closes.
+  // Retry only the index reference, without reloading saved inputs or replacing
+  // a strike that the user selected while waiting.
+  const needsAtm = market==="NIFTY" && !!catalog?.contracts?.length &&
+    !(Number.isFinite(catalog.atmReference) && catalog.atmReference>0);
+  useEffect(()=>{
+    if(!needsAtm){setCheckingAtm(false);return;}
+    let active=true;
+    let timer:number|undefined;
+    async function refresh(){
+      setCheckingAtm(true);
+      try{
+        const latest=await request("/api/market/contracts?market=NIFTY");
+        if(!active)return;
+        if(Number.isFinite(latest.atmReference)&&latest.atmReference>0){
+          const windowData=strikeWindow(catalog.contracts,expiry,latest.atmReference);
+          setCatalog(previous=>({...previous,atmReference:latest.atmReference,
+            atmReferenceSource:"SAHI_LTP",atmReferenceAt:latest.atmReferenceAt,atmReferenceError:null}));
+          setStrike(current=>current||String(windowData.atmStrike??""));
+          return;
+        }
+      }catch{
+        // The paired contracts remain usable for manual selection.
+      }finally{
+        if(active)setCheckingAtm(false);
+      }
+      if(active)timer=window.setTimeout(refresh,60000);
+    }
+    refresh();
+    return ()=>{active=false;window.clearTimeout(timer);};
+  },[needsAtm,expiry,atmRetry]);
   useEffect(() => {
     setGoldmMonitoring(false);
   }, [market]);
@@ -1427,6 +1460,9 @@ function ReadOnlyMonitor({
       (item) => item.expiry === expiry && String(item.strike) === strike,
     ) ||
     null;
+  const manualRows=needsAtm?catalog.contracts.filter(item=>item.expiry===expiry&&item.CE&&item.PE)
+    .sort((a,b)=>a.strike-b.strike):[];
+  const outsideWindow=market==="NIFTY"&&!needsAtm&&selected&&!strikeChoices.rows.includes(selected);
   const executionPlan = armStatus?.plans?.find((item:any)=>item.market===market && item.date===todayIST());
   const monitored = executionPlan?.monitoredPair ?? selected;
   const pick = executionPlan?.strikeSelection;
@@ -1749,7 +1785,7 @@ function ReadOnlyMonitor({
           </div>
           <div className="level-heading">
             <div className="eyebrow">CONTRACT · EXPIRY</div>
-            <span>Five strikes centered on ATM</span>
+            <span>{needsAtm?"All paired strikes":catalog?.atmReferenceSource==="SAHI_LTP"?"ATM based on last index price":"Five strikes centered on ATM"}</span>
           </div>
           {catalog?.contracts?.length > 0 && (
             <div className="form-grid">
@@ -1780,19 +1816,22 @@ function ReadOnlyMonitor({
                 </select>
               </label>
               <label>
-                Strike · 2 ITM / ATM / 2 OTM
+                {needsAtm?"Strike · select manually":"Strike · 2 ITM / ATM / 2 OTM"}
                 <select
                   value={strike}
                   onChange={(event) => setStrike(event.target.value)}
                 >
-                  {!strikeChoices.rows.length && (
+                  {needsAtm&&<option value="">Select a strike</option>}
+                  {manualRows.map(item=><option key={item.strike} value={item.strike}>{item.strike}</option>)}
+                  {outsideWindow&&<option value={strike}>{strike} · selected</option>}
+                  {!needsAtm&&!strikeChoices.rows.length && (
                     <option value="">
                       {loading
                         ? "Loading strikes…"
                         : "ATM reference unavailable"}
                     </option>
                   )}
-                  {strikeChoices.rows.map((item) => (
+                  {!needsAtm&&strikeChoices.rows.map((item) => (
                     <option key={item.strike} value={item.strike}>
                       {strikeLabel(item, strikeChoices)}
                     </option>
@@ -1801,6 +1840,10 @@ function ReadOnlyMonitor({
               </label>
             </div>
           )}
+          {needsAtm&&<div className="contract-note" role="status">
+            {checkingAtm?"Checking NIFTY index price…":"NIFTY index price unavailable. Retrying every minute."} Select any listed strike manually.{" "}
+            <button type="button" className="secondary-button compact" disabled={checkingAtm} onClick={()=>setAtmRetry(v=>v+1)}>Retry ATM</button>
+          </div>}
           {selected && (
             <div className="contract-note">
               CE · {selected.CE.symbol} · PE · {selected.PE.symbol} ·{" "}
@@ -2138,7 +2181,9 @@ function ReadOnlyMonitor({
                 {market === "GOLDM" && !goldmMonitoring
                   ? "Enter today’s levels and start the live monitor."
                   : inputIsValid
-                    ? "Waiting for today’s first completed 5-minute candle."
+                    ? market==="NIFTY" && executionPlan
+                      ? "No completed-candle events yet. Live order status is shown above."
+                      : "Waiting for today’s first completed 5-minute candle."
                     : "Enter the strategy levels to start the signal timeline."}
               </p>
             )}
