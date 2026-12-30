@@ -2202,7 +2202,7 @@ function ReadOnlyMonitor({
             )}
             {latestEvent ? (
               <div className="live-latest-event">
-                <b>{latestEvent.type.replaceAll("_", " ")}</b>
+                <b>{checkTime(Number(latestEvent.timestamp))} IST · {latestEvent.type.replaceAll("_", " ")}</b>
                 <p>
                   {latestEvent.message}
                   {latestEvent.type === "EXIT" &&
