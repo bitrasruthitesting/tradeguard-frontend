@@ -105,6 +105,7 @@ async function request(path: string, options: RequestInit = {}): Promise<any> {
       body.error || `Request failed (${response.status}).`,
     );
     error.status = response.status;
+    error.code = body.code;
     error.details = body.details;
     throw error;
   }
@@ -1594,7 +1595,7 @@ function ReadOnlyMonitor({
           "SAHI position, protective stop and target synchronized.",
       );
     } catch (reason) {
-      setSyncMessage(reason.message);
+      setSyncMessage(reason.code ? `${reason.code} · ${reason.message}` : reason.message);
     } finally {
       void refreshExecutionStatus();
       try {
