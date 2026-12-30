@@ -29,3 +29,9 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 .live-broker-orders-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0 0;color:#9fb2ba;font:600 9px Manrope}.live-broker-orders-toolbar .secondary-button{flex:none}.live-broker-sync-message{margin:7px 0 0;color:#9dc8b9;font-size:9px;line-height:1.5}.live-broker-orders-disclosure{margin-top:7px}
 .date-picker-control{position:relative;display:block;width:100%}.date-picker-control>input{padding-right:40px!important;color-scheme:dark}.date-picker-control>button{position:absolute;top:1px;right:1px;width:34px;height:32px;display:grid;place-items:center;padding:0;border:0;border-left:1px solid #20343d;border-radius:0 5px 5px 0;background:#0b1a23;color:#7fdbb6;cursor:pointer}.date-picker-control>button:hover{background:#122c28;color:#a6f1d1}
 .event-price{color:#8ce0bd!important;font:600 9px 'DM Mono',monospace!important;margin-top:3px!important}
+.monitor-checks{padding:10px 0;border-bottom:1px solid #20343d;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.monitor-checks strong,.monitor-checks summary{color:#75e0bd;font-family:'DM Mono',monospace}
+.monitor-checks p{margin:5px 0;color:#c5d6de}
+.monitor-checks .check-warning{color:#ffb574}
+.monitor-checks summary{cursor:pointer;font-size:11px}
+.monitor-checks ol{max-height:210px;overflow-y:auto;scrollbar-color:#75e0bd #11242d}

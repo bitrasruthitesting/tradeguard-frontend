@@ -1466,6 +1466,16 @@ function ReadOnlyMonitor({
   const outsideWindow=market==="NIFTY"&&!needsAtm&&selected&&!strikeChoices.rows.includes(selected);
   const executionPlan = armStatus?.plans?.find((item:any)=>item.market===market && item.date===todayIST());
   const monitored = executionPlan?.monitoredPair ?? selected;
+  const [checkClock, setCheckClock] = useState(Date.now);
+  useEffect(() => {
+    if (market !== "NIFTY" || !executionPlan) return;
+    const timer = window.setInterval(() => setCheckClock(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, [market, Boolean(executionPlan)]);
+  const checks: {kind:string; at:number; message:string}[] = executionPlan?.checks || [];
+  const lastPoll = checks.find(row => row.kind === "Poll");
+  const overdue = lastPoll && checkClock - lastPoll.at > 3 * executionPlan.pollIntervalMs;
+  const checkTime = (at:number) => new Date(at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"});
   const pick = executionPlan?.strikeSelection;
   const monitorScope = `${market}:${monitored?.CE?.id || ""}:${monitored?.PE?.id || ""}`;
   const updateLevel = (key, value) =>
@@ -2170,6 +2180,26 @@ function ReadOnlyMonitor({
             </div>
           </details>
           <div className="live-timeline-events-scroll">
+            {market === "NIFTY" && executionPlan && (
+              <div className="monitor-checks">
+                <strong className={overdue || !lastPoll ? "check-warning" : ""} role="status">
+                  {!executionPlan.checks ? "Backend poll history unavailable" : lastPoll
+                    ? (overdue ? "Updates delayed · Last successful poll " : "Last successful poll ") + checkTime(lastPoll.at) + " IST"
+                    : "No successful backend poll confirmed yet"}
+                </strong>
+                {lastPoll && <p>{lastPoll.message}</p>}
+                {checks[0] && checks[0] !== lastPoll && <p className="check-warning">{checkTime(checks[0].at)} · {checks[0].kind} · {checks[0].message}</p>}
+                {checks.length > 0 && <details>
+                  <summary>Poll and sync history · {checks.length} checks</summary>
+                  <ol className="live-event-list">
+                    {checks.map((row,i) => <li key={row.at+"-"+i}>
+                      <time>{checkTime(row.at)}</time>
+                      <div><b>{row.kind}</b><p>{row.message}</p></div>
+                    </li>)}
+                  </ol>
+                </details>}
+              </div>
+            )}
             {latestEvent ? (
               <div className="live-latest-event">
                 <b>{latestEvent.type.replaceAll("_", " ")}</b>
