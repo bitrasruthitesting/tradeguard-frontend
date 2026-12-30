@@ -1620,9 +1620,10 @@ function ReadOnlyMonitor({
   };
   useEffect(() => {
     refreshExecutionStatus();
-    const timer = window.setInterval(refreshExecutionStatus, 15000);
+    const intervalMs = executionPlan ? 3000 : 15000;
+    const timer = window.setInterval(refreshExecutionStatus, intervalMs);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [Boolean(executionPlan)]);
   useEffect(() => {
     if (!monitored) return undefined;
     let active = true;
@@ -2180,6 +2181,104 @@ function ReadOnlyMonitor({
             </div>
           </details>
           <div className="live-timeline-events-scroll">
+            {market === "NIFTY" && executionPlan?.liveTracking && (() => {
+              const lt = executionPlan.liveTracking;
+              const modeLabel = ({
+                IN_POSITION: "In Position",
+                ENTRY_PENDING: "Entry Order Pending",
+                REENTRY_WATCH: "Re-entry Watch (T1–T7)",
+                FIRST_ENTRY_WATCH: "First-Entry Watch",
+                PAUSED: "Paused · Action Needed",
+                CUTOFF: "3:15 Cutoff Reached",
+              } as Record<string, string>)[lt.mode] || lt.mode;
+              const fmtPaise = (p: number | null | undefined) =>
+                Number.isFinite(Number(p)) && Number(p) > 0 ? money(Number(p) / 100) : "—";
+              const sideKey = lt.activeSide ? lt.activeSide.toLowerCase() : null;
+              const ladderSide = sideKey === "ce" ? lt.ce : sideKey === "pe" ? lt.pe : lt.ce;
+              const ladderTargets: number[] = ladderSide?.targetsPaise || [];
+              const ladderLtp = Number(ladderSide?.ltpPaise || 0);
+              const breakLeg = lt.breakSide === "CE" ? lt.ce : lt.breakSide === "PE" ? lt.pe : null;
+              return (
+                <div className={`live-tracker-card mode-${String(lt.mode || "").toLowerCase()}`} aria-label="Live target and next move tracker">
+                  <div className="live-tracker-head">
+                    <span className="live-tracker-badge">{modeLabel}</span>
+                    <small>Updated {checkTime(lt.updatedAt)} IST</small>
+                  </div>
+                  <div className="live-next-move">
+                    <span className="live-next-move-label">Next Move</span>
+                    <p>{lt.nextMove}</p>
+                  </div>
+                  <div className="live-leg-grid">
+                    {(["ce", "pe"] as const).map((key) => {
+                      const leg = lt[key];
+                      const isEntry = lt.activeSide?.toLowerCase() === key;
+                      const isBreak = lt.breakSide?.toLowerCase() === key;
+                      const distBreak = leg.ltpPaise > 0 ? (leg.ltpPaise - leg.breakTriggerPaise) / 100 : null;
+                      const distRec = leg.ltpPaise > 0 ? (leg.recoveryPaise - leg.ltpPaise) / 100 : null;
+                      return (
+                        <div key={key} className={`live-leg-box${isEntry ? " is-entry" : ""}${isBreak ? " is-break" : ""}`}>
+                          <div className="live-leg-top">
+                            <b>{key.toUpperCase()} {isEntry ? "· ACTIVE" : isBreak ? "· BREAK" : ""}</b>
+                            <span className={leg.fresh ? "tick-fresh" : "tick-stale"}>
+                              {fmtPaise(leg.ltpPaise)} {leg.fresh ? "●" : "○"}
+                            </span>
+                          </div>
+                          <small className="live-leg-symbol">{leg.symbol}</small>
+                          <div className="live-leg-levels">
+                            <span>Low {fmtPaise(leg.lowPaise)}</span>
+                            <span>High {fmtPaise(leg.highPaise)}</span>
+                            <span>Break &lt; {fmtPaise(leg.breakTriggerPaise)}{distBreak !== null ? ` (${distBreak > 0 ? `₹${distBreak.toFixed(2)} above` : "broken"})` : ""}</span>
+                            <span>Exit ≥ {fmtPaise(leg.recoveryPaise)}{distRec !== null ? ` (${distRec > 0 ? `₹${distRec.toFixed(2)} below` : "recovered"})` : ""}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {lt.mode === "IN_POSITION" && (
+                    <div className="live-pos-strip">
+                      <span>Fill <b>{fmtPaise(lt.fillPricePaise)}</b></span>
+                      <span>Qty <b>{lt.filledQty ?? "—"}</b></span>
+                      <span>SL <b>{fmtPaise(lt.activeStopPaise)}</b></span>
+                      <span>High <b>{fmtPaise(lt.highWatermarkPaise)}</b></span>
+                      <span>Next Target <b>{fmtPaise(lt.nextTargetPaise)}</b></span>
+                      <span>Next Trail SL <b>{fmtPaise(lt.nextTrailStopPaise)}</b></span>
+                    </div>
+                  )}
+                  {ladderTargets.length > 0 && (
+                    <div className="live-target-ladder">
+                      <span className="live-ladder-title">
+                        Target Ladder ({(lt.activeSide || "CE").toUpperCase()}{lt.mode === "IN_POSITION" ? ` · ${lt.targetHits} hit` : ""})
+                        {breakLeg ? ` · ${lt.breakSide} LTP ${fmtPaise(breakLeg.ltpPaise)} vs exit ${fmtPaise(breakLeg.recoveryPaise)}` : ""}
+                      </span>
+                      <div className="live-target-chips">
+                        {ladderTargets.map((price, idx) => {
+                          const isFinal = idx === ladderTargets.length - 1;
+                          const isStaged = lt.pendingTriggerPaise === price && lt.mode !== "IN_POSITION";
+                          const isNext = lt.mode === "IN_POSITION" && lt.nextTargetPaise === price;
+                          const isPassed = ladderLtp > 0 && ladderLtp >= price;
+                          const isSkipped = lt.mode === "IN_POSITION" && lt.fillPricePaise && price <= lt.fillPricePaise;
+                          const cls = isStaged
+                            ? "chip-staged"
+                            : isNext
+                              ? "chip-next"
+                              : isSkipped
+                                ? "chip-skipped"
+                                : isPassed
+                                  ? "chip-hit"
+                                  : "chip-pending";
+                          return (
+                            <span key={price} className={`live-target-chip ${cls}`}>
+                              <b>T{idx + 1}{isFinal ? "★" : ""}</b> {fmtPaise(price)}
+                              {isStaged ? " · STAGED" : isNext ? " · NEXT" : isSkipped ? " · SKIP" : isPassed ? " · HIT" : ""}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {market === "NIFTY" && executionPlan && (
               <div className="monitor-checks">
                 <strong className={overdue || !lastPoll ? "check-warning" : ""} role="status">
