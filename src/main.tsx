@@ -2193,8 +2193,12 @@ function ReadOnlyMonitor({
               } as Record<string, string>)[lt.mode] || lt.mode;
               const fmtPaise = (p: number | null | undefined) =>
                 Number.isFinite(Number(p)) && Number(p) > 0 ? money(Number(p) / 100) : "—";
-              const sideKey = lt.activeSide ? lt.activeSide.toLowerCase() : null;
-              const ladderSide = sideKey === "ce" ? lt.ce : sideKey === "pe" ? lt.pe : lt.ce;
+              const sideKey = lt.activeSide
+                ? lt.activeSide.toLowerCase()
+                : Number(lt.pe?.ltpPaise || 0) > Number(lt.ce?.ltpPaise || 0)
+                  ? "pe"
+                  : "ce";
+              const ladderSide = sideKey === "pe" ? lt.pe : lt.ce;
               const ladderTargets: number[] = ladderSide?.targetsPaise || [];
               const ladderLtp = Number(ladderSide?.ltpPaise || 0);
               const breakLeg = lt.breakSide === "CE" ? lt.ce : lt.breakSide === "PE" ? lt.pe : null;
@@ -2247,7 +2251,7 @@ function ReadOnlyMonitor({
                   {ladderTargets.length > 0 && (
                     <div className="live-target-ladder">
                       <span className="live-ladder-title">
-                        Target Ladder ({(lt.activeSide || "CE").toUpperCase()}{lt.mode === "IN_POSITION" ? ` · ${lt.targetHits} hit` : ""})
+                        Target Ladder ({sideKey.toUpperCase()}{lt.mode === "IN_POSITION" ? ` · ${lt.targetHits} hit` : ""})
                         {breakLeg ? ` · ${lt.breakSide} LTP ${fmtPaise(breakLeg.ltpPaise)} vs exit ${fmtPaise(breakLeg.recoveryPaise)}` : ""}
                       </span>
                       <div className="live-target-chips">
