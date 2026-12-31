@@ -18,7 +18,7 @@ const paise = (s: string) => Math.round(Number(s)*100);
 const DEFAULT_WEEKDAY_CAPS: Record<string, string> = { Wed: "1", Thu: "3", Fri: "4", Mon: "8", Tue: "15" };
 function saved(date: string) {
   const blank = {
-    dynamic:true,lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),
+    lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),
     riskEnabled:true,autoSize:true,capitalInr:"200000",maxRiskPerTradePct:"2",maxDailyLossPct:"4",
     maxLots:"15",weekdayCaps:{...DEFAULT_WEEKDAY_CAPS},
     partialBooking:true,t1BookPct:"35",t2BookPct:"35",breakevenAfterT1:true,
@@ -52,7 +52,7 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       const expiry=expiries.includes(input.expiry)?input.expiry:expiries[0];
       const choices=strikeWindow(data.contracts,expiry,data.atmReference);
       const valid=expiry===input.expiry && choices.rows.some((c:any)=>String(c.strike)===input.strike);
-      setForm({...input,expiry,strike:valid?input.strike:input.strike?"":String(choices.atmStrike)});
+      setForm({...input,expiry,strike:valid?input.strike:""});
       setCatalog({...data,expiries});
       if(input.strike&&!valid) setError("Saved contract unavailable. Select another strike.");
     }).catch((e:Error)=>{if(active)setError(e.message)}).finally(()=>{if(active)setBusy("")});
@@ -85,24 +85,6 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         return candles.filter((b:any)=>b[0]>=from && b[0]+60000<=to+1);
       };
       const ceCandles=await load(contract.CE.id), peCandles=await load(contract.PE.id);
-      const alternatives:any[]=[];
-      let spotCandles;
-      if(form.dynamic){
-        if(!catalog.indexId)throw Error("NIFTY index unavailable. Update the V2 backend or use the reference strike only.");
-        spotCandles=await load(catalog.indexId);
-        const pairs=new Map<number,any>();
-        // Prefetch the union of the minute windows. Only the current close ranks strikes.
-        for(const bar of spotCandles.slice(14,360)){
-          const window=strikeWindow(catalog.contracts,form.expiry,bar[4]/100);
-          if(window.rows.length!==5)throw Error("Missing ATM neighbours for this expiry. Try reference strike only.");
-          for(const pair of window.rows)if(pair.strike!==contract.strike)pairs.set(pair.strike,pair);
-        }
-        if(!pairs.size||pairs.size>32)throw Error("Insufficient or unusually wide index data. Try reference strike only.");
-        for(const pair of pairs.values()){
-          setBusy("Loading strike "+pair.strike+" · "+(alternatives.length+1)+" of "+pairs.size);
-          alternatives.push({contract:pair,ceCandles:await load(pair.CE.id),peCandles:await load(pair.PE.id)});
-        }
-      }
       setBusy("Replaying NIFTY V2…");
       const riskPlan = form.riskEnabled ? {
         enabled: true,
@@ -129,10 +111,9 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
       } : { enabled: false };
       const output=await request("/api/paper/nifty-v2",{method:"POST",headers:csrfHeaders(),body:JSON.stringify({
         market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
-        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true,dynamic:form.dynamic,spotCandles,alternatives,
+        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true,
         riskPlan,compareBaseline:Boolean(form.riskEnabled && form.compareBaseline),
       })});
-      if(form.dynamic&&output.dynamic!==true&&!output.comparison)throw Error("Update the V2 backend for automatic strike selection.");
       setResult(output);setAll(false);
       setHistory(record(history,output,form));
     } catch(e:any){setError(e.message)} finally{setBusy("")}
@@ -146,12 +127,10 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         <label className="nv-date">Replay date · IST<input type="date" required max={todayIST()} value={date} disabled={!!busy} onChange={e=>{if(e.target.value)setDate(e.target.value)}}/></label>
         <fieldset disabled={!!busy||!catalog}>
           <div className="form-grid">
-            <label>Option expiry<select value={form.expiry} onChange={e=>update({expiry:e.target.value,strike:String(strikeWindow(catalog.contracts,e.target.value,catalog.atmReference).atmStrike)})}>{catalog?.expiries.map((d:string)=><option key={d}>{d}</option>)}</select></label>
-            <label>Reference strike<select required value={form.strike} onChange={e=>update({strike:e.target.value})}><option value="">Select strike</option>{choices.rows.map((c:any)=><option key={c.strike} value={c.strike}>{strikeLabel(c,choices)}</option>)}</select></label>
+            <label>Option expiry<select value={form.expiry} onChange={e=>update({expiry:e.target.value,strike:""})}>{catalog?.expiries.map((d:string)=><option key={d}>{d}</option>)}</select></label>
+            <label>Strike<select required value={form.strike} onChange={e=>update({strike:e.target.value})}><option value="">Select strike</option>{choices.rows.map((c:any)=><option key={c.strike} value={c.strike}>{strikeLabel(c,choices)}</option>)}</select></label>
           </div>
           {contract&&<div className="contract-note">{contract.CE.lotSize} units per lot · Tick {price(contract.CE.tickSizePaise)} · 1m candles</div>}
-          <label className="nv-check"><input type="checkbox" checked={form.dynamic} onChange={e=>update({dynamic:e.target.checked})}/> Automatic strike selection · ATM / 1 ITM / 2 ITM</label>
-          {form.dynamic&&<p>Enter levels for your reference strike only. At each setup, V2 estimates other levels from the median premium ratio over the previous five minutes, separately for CE and PE. V2 ranks eligible strikes using momentum, relative volume, candle strength, price structure and estimated index sensitivity. The selected strike stays fixed through exit.</p>}
           <h3>Strategy levels · ₹</h3>
           <div className="form-grid">{field("high","High")}{field("low","Low")}
             {form.targets.map((v:string,i:number)=><label key={i}>T{i+1}{i===6?" · optional":""}<input type="number" min="0.01" step="0.01" required={i<6} value={v} onChange={e=>update({targets:form.targets.map((x:string,j:number)=>i===j?e.target.value:x)})}/></label>)}
@@ -242,10 +221,10 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
             </tbody>
           </table></div>
         </div>}
-        <h3>{form.dynamic?"Automatically selected trades":"Reference strike trades"}</h3>
+        <h3>Selected strike trades</h3>
         {result.reason?<p>{reason(result.reason)} · See the timeline for setup checks.</p>:
         <div className="nv-table"><table><thead><tr><th>Leg</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Net</th><th>Exit rule</th></tr></thead>
-        <tbody>{result.trades.map((t:any,i:number)=><React.Fragment key={i}><tr><td>{t.strike} {t.side}<br/>{t.selection?.label}{t.grade&&<small className="nv-grade"> · Grade {t.grade.grade} ({t.grade.score})</small>}</td><td>{t.lots}{t.sizing&&<small className="nv-limit"><br/>{t.sizing.limitingFactor.replaceAll("_"," ")}</small>}</td>
+        <tbody>{result.trades.map((t:any,i:number)=><React.Fragment key={i}><tr><td>{t.strike} {t.side}<br/>{t.grade&&<small className="nv-grade"> · Grade {t.grade.grade} ({t.grade.score})</small>}</td><td>{t.lots}{t.sizing&&<small className="nv-limit"><br/>{t.sizing.limitingFactor.replaceAll("_"," ")}</small>}</td>
           <td>{time(t.entryTime)}<br/>{price(t.entry)}</td><td>{time(t.exitTime)}<br/>{price(t.price)}</td>
           <td><Pnl value={t.net}/></td><td>{reason(t.reason)}</td></tr>
           {t.tranches?.length>1 && <tr className="nv-tranche-row"><td colSpan={6}>
@@ -258,11 +237,6 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         <ol className="event-list">{timeline.map((e:any,i:number)=>
           <li key={e.timestamp+"-"+e.type+"-"+i}><time>{time(e.timestamp)}</time><b>{e.type==="AMEND"?"TRAIL":e.type.replaceAll("_"," ")}</b>
             <div>{e.message&&<p>{e.message}</p>}
-            {e.selection&&<details><summary>Why this strike?</summary>
-              <p>NIFTY {e.selection.spot} · Selected {e.selection.strike} {e.selection.side} ({e.selection.label})</p>
-              <p>Momentum {e.selection.momentum.toFixed(2)} ranges · Relative volume {e.selection.volume?.toFixed(2)??"—"} · Estimated sensitivity {e.selection.sensitivity?.toFixed(2)??"—"}</p>
-              <p>Opposite leg Low {price(e.selection.legs[e.selection.side==="CE"?"PE":"CE"].lowPaise)}</p>
-            </details>}
             {e.reason&&<p>{e.type==="EXIT"
               ? <>{e.side} exited at {price(e.quote)} · {reason(e.reason)} · Estimated net P&amp;L </>
               : <>{e.side} at {price(e.quote)} · {reason(e.reason)} · {e.type==="AMEND"?"Stop raised to":"Stop"} {price(e.stop)} · Open P&amp;L </>}

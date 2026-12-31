@@ -404,7 +404,7 @@ function MarketBacktest({
       setForm((current) => ({
         ...current,
         expiry,
-        strike: String(pair.strike),
+        strike: window.rows.some(row => String(row.strike) === current.strike && current.expiry === expiry) ? current.strike : "",
         lotSize: String(UNITS_PER_LOT[market]),
         tickSize: (pair.CE.tickSizePaise / 100).toFixed(2),
         priceMultiplier: String(pair.CE.priceMultiplier),
@@ -638,16 +638,8 @@ function MarketBacktest({
               value={form.expiry}
               onChange={(event) => {
                 const expiry = event.target.value;
-                const window = strikeWindow(
-                  catalog?.contracts || [],
-                  expiry,
-                  catalog?.atmReference ?? null,
-                );
                 update("expiry", expiry);
-                update(
-                  "strike",
-                  window.atmStrike == null ? "" : String(window.atmStrike),
-                );
+                update("strike", "");
               }}
             >
               <option value="">
@@ -1345,7 +1337,6 @@ function ReadOnlyMonitor({
   const [goldmMonitoring, setGoldmMonitoring] = useState(false);
   const [armKey, setArmKey] = useState("");
   const [armStatus, setArmStatus] = useState<any>(null);
-  const [dynamicStrikes,setDynamicStrikes] = useState(true);
   const [atmRetry,setAtmRetry] = useState(0);
   const [checkingAtm,setCheckingAtm] = useState(false);
   const [armBusy, setArmBusy] = useState(false);
@@ -1389,20 +1380,13 @@ function ReadOnlyMonitor({
         const selectedExpiry = data.expiries?.includes(input?.expiry)
           ? input.expiry
           : data.expiries?.[0] || "";
-        const strikeWindowData = strikeWindow(
-          data.contracts || [],
-          selectedExpiry,
-          data.atmReference,
-        );
-        const selectedStrike = data.contracts?.some(
+        const selectedStrike = input?.expiry === selectedExpiry && data.contracts?.some(
           (item) =>
             item.expiry === selectedExpiry &&
             String(item.strike) === String(input?.strike),
         )
           ? String(input.strike)
-          : strikeWindowData.atmStrike == null
-            ? ""
-            : String(strikeWindowData.atmStrike);
+          : "";
         setExpiry(selectedExpiry);
         setStrike(selectedStrike);
       })
@@ -1431,10 +1415,8 @@ function ReadOnlyMonitor({
         const latest=await request("/api/market/contracts?market=NIFTY");
         if(!active)return;
         if(Number.isFinite(latest.atmReference)&&latest.atmReference>0){
-          const windowData=strikeWindow(catalog.contracts,expiry,latest.atmReference);
           setCatalog(previous=>({...previous,atmReference:latest.atmReference,
             atmReferenceSource:"SAHI_LTP",atmReferenceAt:latest.atmReferenceAt,atmReferenceError:null}));
-          setStrike(current=>current||String(windowData.atmStrike??""));
           return;
         }
       }catch{
@@ -1476,7 +1458,6 @@ function ReadOnlyMonitor({
   const lastPoll = checks.find(row => row.kind === "Poll");
   const overdue = lastPoll && checkClock - lastPoll.at > 3 * executionPlan.pollIntervalMs;
   const checkTime = (at:number) => new Date(at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"});
-  const pick = executionPlan?.strikeSelection;
   const monitorScope = `${market}:${monitored?.CE?.id || ""}:${monitored?.PE?.id || ""}`;
   const updateLevel = (key, value) =>
     setLevels((current) => ({ ...current, [key]: value }));
@@ -1647,10 +1628,6 @@ function ReadOnlyMonitor({
   }, [monitored?.CE?.symbol, monitored?.PE?.symbol]);
 
   const armAutomaticExecution = async () => {
-    if(market==="NIFTY" && dynamicStrikes && !armStatus?.supportsNiftyV1Strikes){
-      setArmMessage("Dynamic V1 selection unavailable. Check the VPS backend version and connection before arming.");
-      return;
-    }
     if (!selected || !inputIsValid) {
       setArmMessage("Enter High, Low and six targets before arming.");
       return;
@@ -1668,7 +1645,7 @@ function ReadOnlyMonitor({
         headers: csrfHeaders(),
         body: JSON.stringify({
           key: armKey,
-          plan: { market, config, contract: selected, dynamicStrikes:market==="NIFTY"&&dynamicStrikes },
+          plan: { market, config, contract: selected },
         }),
       });
       setArmMessage(body.plan?.message || "Live execution armed.");
@@ -1811,17 +1788,8 @@ function ReadOnlyMonitor({
                   value={expiry}
                   onChange={(event) => {
                     const next = event.target.value;
-                    const nextWindow = strikeWindow(
-                      catalog.contracts,
-                      next,
-                      catalog.atmReference,
-                    );
                     setExpiry(next);
-                    setStrike(
-                      nextWindow.atmStrike == null
-                        ? ""
-                        : String(nextWindow.atmStrike),
-                    );
+                    setStrike("");
                   }}
                 >
                   {catalog.expiries.map((item) => (
@@ -1837,7 +1805,7 @@ function ReadOnlyMonitor({
                   value={strike}
                   onChange={(event) => setStrike(event.target.value)}
                 >
-                  {needsAtm&&<option value="">Select a strike</option>}
+                  {(needsAtm||strikeChoices.rows.length>0)&&<option value="">Select a strike</option>}
                   {manualRows.map(item=><option key={item.strike} value={item.strike}>{item.strike}</option>)}
                   {outsideWindow&&<option value={strike}>{strike} · selected</option>}
                   {!needsAtm&&!strikeChoices.rows.length && (
@@ -1946,11 +1914,6 @@ function ReadOnlyMonitor({
                 ? "AUTOMATIC SAHI ORDER EXECUTION"
                 : "GOLDM LIVE SIGNAL MONITOR"}
             </div>
-            {market==="NIFTY" && <label className="live-plan-state" style={{display:"block"}}>
-              <input type="checkbox" checked={executionPlan?.dynamicStrikes??dynamicStrikes} disabled={armBusy||!!executionPlan}
-                onChange={event=>setDynamicStrikes(event.target.checked)}/> Dynamic V1 strikes · ATM, 1 ITM or 2 ITM
-              <br/>Your selected pair starts the scan. Automatic orders may use another strike in the same expiry with your exact levels. Missing Greeks or stale quotes pause selection.
-            </label>}
             {market === "NIFTY" ? (
               <div className="live-arm-layout">
                 <label>
@@ -2055,11 +2018,7 @@ function ReadOnlyMonitor({
               </time>
             </div>
           </div>
-          {market==="NIFTY" && executionPlan?.dynamicStrikes && <div className="contract-note">
-            V1 · {pick ? <>Last selection {pick.strike} {pick.side} · {pick.label} · {pick.expiry} · {new Date(pick.at).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"})} IST
-              <br/>Delta {pick.greeks.delta} · Gamma {pick.greeks.gamma} · Theta {pick.greeks.theta} · Vega {pick.greeks.vega}</> : "Waiting for a qualifying setup"}
-            <br/>Monitoring {monitored.CE.symbol} / {monitored.PE.symbol}
-          </div>}
+          {market==="NIFTY" && executionPlan && monitored && <div className="contract-note">Monitoring {monitored.CE.symbol} / {monitored.PE.symbol}</div>}
           {market === "NIFTY" && executionPlan && (
             <p
               className={
@@ -2383,13 +2342,8 @@ function DisabledLive({
         if (!active) return;
         setCatalog(data);
         const firstExpiry = data.expiries?.[0] || "";
-        const window = strikeWindow(
-          data.contracts || [],
-          firstExpiry,
-          data.atmReference,
-        );
         setExpiry(firstExpiry);
-        setStrike(window.atmStrike == null ? "" : String(window.atmStrike));
+        setStrike("");
         if (data.atmReference == null)
           setError(
             data.atmReferenceError ||
@@ -2454,15 +2408,8 @@ function DisabledLive({
               value={expiry}
               onChange={(event) => {
                 const nextExpiry = event.target.value;
-                const window = strikeWindow(
-                  catalog.contracts,
-                  nextExpiry,
-                  catalog.atmReference,
-                );
                 setExpiry(nextExpiry);
-                setStrike(
-                  window.atmStrike == null ? "" : String(window.atmStrike),
-                );
+                setStrike("");
               }}
             >
               {catalog.expiries.map((item) => (
@@ -2478,6 +2425,7 @@ function DisabledLive({
               value={strike}
               onChange={(event) => setStrike(event.target.value)}
             >
+              <option value="">Select a strike</option>
               {strikeChoices.rows.map((item) => (
                 <option key={item.strike} value={item.strike}>
                   {strikeLabel(item, strikeChoices)}
