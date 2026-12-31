@@ -15,8 +15,17 @@ function Pnl({value}:{value:number}) {
 }
 const reason = (s: string) => s?.replaceAll("_"," ").toLowerCase();
 const paise = (s: string) => Math.round(Number(s)*100);
+const DEFAULT_WEEKDAY_CAPS: Record<string, string> = { Wed: "1", Thu: "3", Fri: "4", Mon: "8", Tue: "15" };
 function saved(date: string) {
-  const blank = {dynamic:true,lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill("")};
+  const blank = {
+    dynamic:true,lots:"1",expiry:"",strike:"",high:"",low:"",targets:Array(7).fill(""),
+    riskEnabled:true,autoSize:true,capitalInr:"200000",maxRiskPerTradePct:"2",maxDailyLossPct:"4",
+    maxLots:"15",weekdayCaps:{...DEFAULT_WEEKDAY_CAPS},
+    partialBooking:true,t1BookPct:"35",t2BookPct:"35",breakevenAfterT1:true,
+    profitFloorEnabled:true,profitFloorGivebackPct:"30",lossStepDown:true,
+    pyramidLateReentry:true,chopFilter:true,chopDecayPct:"5",skipOpeningMinutes:"0",
+    stalledExpiryBars:"15",bigLotSlippageTicks:"1",compareBaseline:true,
+  };
   try { const values=JSON.parse(localStorage.getItem(key+date) || "{}"); return Object.fromEntries(Object.entries(blank).map(([k,v])=>[k,values[k]??v])); }
   catch { return blank; }
 }
@@ -95,9 +104,33 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         }
       }
       setBusy("Replaying NIFTY V2…");
+      const riskPlan = form.riskEnabled ? {
+        enabled: true,
+        autoSize: Boolean(form.autoSize),
+        capitalInr: Number(form.capitalInr || 200000),
+        maxRiskPerTradePct: Number(form.maxRiskPerTradePct || 2),
+        maxDailyLossPct: Number(form.maxDailyLossPct || 4),
+        minLots: 1,
+        maxLots: Number(form.maxLots || 15),
+        weekdayCaps: Object.fromEntries(Object.entries(form.weekdayCaps || DEFAULT_WEEKDAY_CAPS).map(([d,v])=>[d, Number(v) || 1])),
+        partialBooking: Boolean(form.partialBooking),
+        t1BookPct: Number(form.t1BookPct ?? 35),
+        t2BookPct: Number(form.t2BookPct ?? 35),
+        breakevenAfterT1: Boolean(form.breakevenAfterT1),
+        profitFloorEnabled: Boolean(form.profitFloorEnabled),
+        profitFloorGivebackPct: Number(form.profitFloorGivebackPct ?? 30),
+        lossStepDown: Boolean(form.lossStepDown),
+        pyramidLateReentry: Boolean(form.pyramidLateReentry),
+        chopFilter: Boolean(form.chopFilter),
+        chopDecayPct: Number(form.chopDecayPct ?? 5),
+        skipOpeningMinutes: Number(form.skipOpeningMinutes ?? 0),
+        stalledExpiryBars: Number(form.stalledExpiryBars ?? 15),
+        bigLotSlippageTicks: Number(form.bigLotSlippageTicks ?? 1),
+      } : { enabled: false };
       const output=await request("/api/paper/nifty-v2",{method:"POST",headers:csrfHeaders(),body:JSON.stringify({
         market:"NIFTY",date,contract,lots:Number(form.lots),ceCandles,peCandles,highPaise:paise(form.high),lowPaise:paise(form.low),
-        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true,dynamic:form.dynamic,spotCandles,alternatives
+        targetsPaise:form.targets.map((v:string)=>v?paise(v):null),automaticCosts:true,dynamic:form.dynamic,spotCandles,alternatives,
+        riskPlan,compareBaseline:Boolean(form.riskEnabled && form.compareBaseline),
       })});
       if(form.dynamic&&output.dynamic!==true&&!output.comparison)throw Error("Update the V2 backend for automatic strike selection.");
       setResult(output);setAll(false);
@@ -126,10 +159,43 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
               {contract&&Number.isSafeInteger(Number(form.lots))&&Number(form.lots)>0&&<small>{Number(form.lots)*contract.CE.lotSize} units requested</small>}
             </label>
           </div>
+          <details className="assumptions" open>
+            <summary>Pro risk, auto-sizing (1–15 lots) &amp; partial booking</summary>
+            <label className="nv-check"><input type="checkbox" checked={form.riskEnabled} onChange={e=>update({riskEnabled:e.target.checked})}/> Enable V2 Pro Risk Manager (overrides baseline caps)</label>
+            {form.riskEnabled && <div className="nv-risk-box">
+              <div className="form-grid">
+                <label>Capital · ₹<input type="number" min="10000" step="1000" value={form.capitalInr} onChange={e=>update({capitalInr:e.target.value})}/></label>
+                <label>Max risk / trade %<input type="number" min="0.1" max="20" step="0.1" value={form.maxRiskPerTradePct} onChange={e=>update({maxRiskPerTradePct:e.target.value})}/></label>
+                <label>Max daily loss %<input type="number" min="0.2" max="50" step="0.1" value={form.maxDailyLossPct} onChange={e=>update({maxDailyLossPct:e.target.value})}/></label>
+                <label>Max lots<input type="number" min="1" max="50" step="1" value={form.maxLots} onChange={e=>update({maxLots:e.target.value})}/></label>
+                <label>T1 book %<input type="number" min="0" max="100" step="5" value={form.t1BookPct} onChange={e=>update({t1BookPct:e.target.value})}/></label>
+                <label>T2 book %<input type="number" min="0" max="100" step="5" value={form.t2BookPct} onChange={e=>update({t2BookPct:e.target.value})}/></label>
+                <label>Profit floor giveback %<input type="number" min="5" max="80" step="5" value={form.profitFloorGivebackPct} onChange={e=>update({profitFloorGivebackPct:e.target.value})}/></label>
+                <label>Skip opening min<input type="number" min="0" max="60" step="1" value={form.skipOpeningMinutes} onChange={e=>update({skipOpeningMinutes:e.target.value})}/></label>
+              </div>
+              <div className="nv-weekday-caps">
+                <span>Weekday lot caps:</span>
+                {(["Wed","Thu","Fri","Mon","Tue"] as const).map(day=>(
+                  <label key={day}>{day}<input type="number" min="1" max={form.maxLots||"15"} step="1"
+                    value={form.weekdayCaps?.[day] ?? DEFAULT_WEEKDAY_CAPS[day]}
+                    onChange={e=>update({weekdayCaps:{...DEFAULT_WEEKDAY_CAPS,...form.weekdayCaps,[day]:e.target.value}})}/></label>
+                ))}
+              </div>
+              <div className="nv-risk-checks">
+                <label><input type="checkbox" checked={form.autoSize} onChange={e=>update({autoSize:e.target.checked})}/> Auto-size lots (1–{form.maxLots||15})</label>
+                <label><input type="checkbox" checked={form.partialBooking} onChange={e=>update({partialBooking:e.target.checked})}/> Partial booking (T1 / T2 / Runner)</label>
+                <label><input type="checkbox" checked={form.breakevenAfterT1} onChange={e=>update({breakevenAfterT1:e.target.checked})}/> Breakeven+costs SL at T1</label>
+                <label><input type="checkbox" checked={form.profitFloorEnabled} onChange={e=>update({profitFloorEnabled:e.target.checked})}/> Daily profit-floor ratchet</label>
+                <label><input type="checkbox" checked={form.lossStepDown} onChange={e=>update({lossStepDown:e.target.checked})}/> Loss step-down (50% after 1 loss)</label>
+                <label><input type="checkbox" checked={form.pyramidLateReentry} onChange={e=>update({pyramidLateReentry:e.target.checked})}/> Pyramid down late re-entries</label>
+                <label><input type="checkbox" checked={form.chopFilter} onChange={e=>update({chopFilter:e.target.checked})}/> Straddle-decay chop filter</label>
+                <label><input type="checkbox" checked={form.compareBaseline} onChange={e=>update({compareBaseline:e.target.checked})}/> Compare vs baseline</label>
+              </div>
+            </div>}
+          </details>
           <details className="assumptions">
-            <summary>Automatic risk and cost estimates</summary>
-            <p>₹3,000 per trade · ₹5,000 daily · ₹0 prior losses for this isolated session. Valid entries use all requested lots. After each fill, a net loss of ₹3,000 on the trade or ₹5,000 for the session triggers an exit at the evaluated price. New setups remain eligible. Option volume is used when available.</p>
-            <p>Standard SAHI brokerage and taxes use simulated fills and quantity. Spread is one tick per round trip and slippage is one tick per side{contract?" ("+price(contract.CE.tickSizePaise)+" per tick)":""}.</p>
+            <summary>Cost estimates</summary>
+            <p>Standard SAHI brokerage and taxes use simulated fills and freeze-qty slices per tranche. Spread is one tick per round trip and base slippage is one tick per side{contract?" ("+price(contract.CE.tickSizePaise)+" per tick)":""} (scales up on 6+ lots when Pro Risk is enabled).</p>
           </details>
           <button className="primary-button" disabled={!contract||!!busy}>Run NIFTY V2 backtest</button>
         </fieldset>
@@ -148,12 +214,46 @@ export default function NiftyV2({request,csrfHeaders,todayIST,strikeWindow,strik
         <div className="result-heading"><div><span>Session net P&amp;L · after estimated costs</span><h3><Pnl value={result.net}/></h3></div>
           <span>{result.date} · {result.bars} paired minutes · {result.trades.length} {result.trades.length===1?"trade":"trades"} · {result.orders} simulated orders</span></div>
         <p>Gross {rupees(result.gross)} · Estimated costs {rupees(result.costs)} · Max drawdown {rupees(result.drawdown)}</p>
+        {result.riskSummary && <div className="nv-risk-pills">
+          <span>Day <b>{result.riskSummary.weekday}{result.riskSummary.isExpiryDay?" (EXPIRY)":""}</b></span>
+          <span>Cap <b>{result.riskSummary.weekdayCap} lot(s)</b></span>
+          <span>Budget <b>{rupees(result.riskPlan.tradeRiskBudgetInr)}/trade · {rupees(result.riskPlan.dailyLossCapInr)}/day</b></span>
+          <span>Peak Net <b>{rupees(result.riskSummary.peakRealizedNet)}</b></span>
+          {result.riskSummary.profitFloorInr!=null && <span>Profit Floor <b>{rupees(result.riskSummary.profitFloorInr)}</b></span>}
+          <span>Partial Books <b>{result.riskSummary.partialBookings}</b></span>
+          {result.riskSummary.dailyLossLocked && <span className="pill-warn">DAILY LOSS LOCKED</span>}
+          {result.riskSummary.profitFloorLocked && <span className="pill-ok">PROFIT FLOOR LOCKED</span>}
+          {result.riskSummary.chopSkips>0 && <span className="pill-warn">Chop Scaled ×{result.riskSummary.chopSkips}</span>}
+        </div>}
+        {result.comparison && <div className="nv-compare">
+          <h3>Baseline vs Pro Managed</h3>
+          <div className="nv-table"><table>
+            <thead><tr><th>Mode</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th><th>Max DD</th><th>Largest Loss</th><th>Profit Factor</th><th>Charges</th></tr></thead>
+            <tbody>
+              {(["baseline","managed"] as const).map(k=>{
+                const m=result.comparison[k];
+                return <tr key={k} className={k==="managed"?"chosen":""}>
+                  <td>{k==="baseline"?"Baseline (fixed, all-out)":"Pro Managed (auto + partial)"}</td>
+                  <td>{m.trades}</td><td>{m.winRate}%</td><td><Pnl value={m.net}/></td>
+                  <td>{rupees(m.drawdown)}</td><td>{rupees(m.largestLoss)}</td>
+                  <td>{m.profitFactor==null?"∞":m.profitFactor}</td><td>{rupees(m.costs)}</td>
+                </tr>;
+              })}
+            </tbody>
+          </table></div>
+        </div>}
         <h3>{form.dynamic?"Automatically selected trades":"Reference strike trades"}</h3>
         {result.reason?<p>{reason(result.reason)} · See the timeline for setup checks.</p>:
         <div className="nv-table"><table><thead><tr><th>Leg</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Net</th><th>Exit rule</th></tr></thead>
-        <tbody>{result.trades.map((t:any,i:number)=><tr key={i}><td>{t.strike} {t.side}<br/>{t.selection?.label}</td><td>{t.lots}</td>
+        <tbody>{result.trades.map((t:any,i:number)=><React.Fragment key={i}><tr><td>{t.strike} {t.side}<br/>{t.selection?.label}{t.grade&&<small className="nv-grade"> · Grade {t.grade.grade} ({t.grade.score})</small>}</td><td>{t.lots}{t.sizing&&<small className="nv-limit"><br/>{t.sizing.limitingFactor.replaceAll("_"," ")}</small>}</td>
           <td>{time(t.entryTime)}<br/>{price(t.entry)}</td><td>{time(t.exitTime)}<br/>{price(t.price)}</td>
-          <td><Pnl value={t.net}/></td><td>{reason(t.reason)}</td></tr>)}</tbody></table></div>}
+          <td><Pnl value={t.net}/></td><td>{reason(t.reason)}</td></tr>
+          {t.tranches?.length>1 && <tr className="nv-tranche-row"><td colSpan={6}>
+            <div className="nv-tranches">{t.tranches.map((tr:any,ti:number)=>(
+              <span key={ti}><b>{tr.label}</b>: {tr.lots} lot(s) @ {price(tr.price)} ({time(tr.time)}) · fees {rupees(tr.costs)} · <Pnl value={tr.net}/></span>
+            ))}</div>
+          </td></tr>}
+        </React.Fragment>)}</tbody></table></div>}
         <div className="timeline-title">Replay timeline · IST<span>{timeline.length} events · oldest first</span><label><input type="checkbox" checked={all} onChange={e=>setAll(e.target.checked)}/> Include holds</label></div>
         <ol className="event-list">{timeline.map((e:any,i:number)=>
           <li key={e.timestamp+"-"+e.type+"-"+i}><time>{time(e.timestamp)}</time><b>{e.type==="AMEND"?"TRAIL":e.type.replaceAll("_"," ")}</b>

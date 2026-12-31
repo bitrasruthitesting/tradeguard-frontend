@@ -30,3 +30,22 @@
 .nv2 summary{cursor:pointer;color:#82d7c3}
 @media(max-width:1100px){.nv2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.nv2 .event-list li{grid-template-columns:1fr}.nv2 .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.nv2 .nv-risk-box{display:grid;gap:10px;margin-top:8px;padding:10px;border:1px solid #24404a;border-radius:6px;background:#08161f}
+.nv2 .nv-weekday-caps{display:flex;flex-wrap:wrap;align-items:end;gap:6px 8px;font-size:10px;color:#9eb8c4}
+.nv2 .nv-weekday-caps>span{width:100%;font-weight:600;color:#7fd8bf}
+.nv2 .nv-weekday-caps label{display:grid;gap:3px;width:54px;font-size:10px}
+.nv2 .nv-weekday-caps input{height:30px;padding:0 6px;width:100%;background:#091720;border:1px solid #2a424d;border-radius:5px;color:#e1eeec;font-size:11px}
+.nv2 .nv-risk-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;font-size:10px;color:#b8ced8}
+@media(max-width:520px){.nv2 .nv-risk-checks{grid-template-columns:1fr}}
+.nv2 .nv-risk-pills{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.nv2 .nv-risk-pills span{padding:3px 8px;border-radius:999px;border:1px solid #25444f;background:#0a1c26;color:#a8c3cf;font:10px 'DM Mono',monospace}
+.nv2 .nv-risk-pills b{color:#e2f2ee}
+.nv2 .nv-risk-pills .pill-ok{border-color:#3a8a68;background:#0e2c21;color:#84f0c2}
+.nv2 .nv-risk-pills .pill-warn{border-color:#915a30;background:#2b1c11;color:#ffb574}
+.nv2 .nv-compare{margin:12px 0;padding:10px;border:1px solid #284b54;border-radius:8px;background:#08161e}
+.nv2 .nv-compare h3{margin:0 0 6px}
+.nv2 .nv-grade,.nv2 .nv-limit{font-size:9px;color:#8eb5aa}
+.nv2 .nv-tranche-row td{padding:6px 8px;background:#07131b;text-align:left}
+.nv2 .nv-tranches{display:flex;flex-wrap:wrap;gap:6px 14px;font:10px 'DM Mono',monospace;color:#a7c3cf}
+.nv2 .nv-tranches b{color:#7ef0be}
