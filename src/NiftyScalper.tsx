@@ -107,9 +107,23 @@ export default function NiftyScalper({
     .sort((a: any, b: any) => a.strike - b.strike);
   const strikeOptions = win.rows.length ? win.rows : allRows;
   const selectedContract =
-    strikeOptions.find((x: any) => String(x.strike) === String(strike)) ||
-    allRows.find((x: any) => String(x.strike) === String(strike)) ||
-    null;
+    tab === "live" && liveStatus?.armed && liveStatus?.contract
+      ? liveStatus.contract
+      : strikeOptions.find((x: any) => String(x.strike) === String(strike)) ||
+        allRows.find((x: any) => String(x.strike) === String(strike)) ||
+        null;
+
+  useEffect(() => {
+    if (tab !== "live" || !liveStatus?.armed || !liveStatus?.contract) return;
+    const armedStrike = liveStatus.contract.strike ?? liveStatus.contract.CE?.strike;
+    if (armedStrike != null && String(armedStrike) !== String(strike)) {
+      setStrike(String(armedStrike));
+    }
+    const armedExp = liveStatus.contract.expiry ?? liveStatus.contract.CE?.expiry;
+    if (armedExp && armedExp !== expiry) {
+      setExpiry(armedExp);
+    }
+  }, [tab, liveStatus?.armed, liveStatus?.contract?.CE?.symbol]);
 
   const setField = (k: string, v: any) => setCfg((prev: any) => ({ ...prev, [k]: v }));
 
