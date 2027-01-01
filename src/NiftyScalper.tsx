@@ -676,7 +676,7 @@ export default function NiftyScalper({
             Strategy 1 (15m All-Touch)
           </button>
           <button type="button" className={tab === "lab" ? "active" : ""} onClick={() => setTab("lab")}>
-            All 10 Lab
+            All 20 Lab
           </button>
         </div>
         <div className="scalper-actions">
@@ -708,8 +708,8 @@ export default function NiftyScalper({
       {tab === "lab" ? (
         <div className="scalper-card">
           <div className="scalper-card-head">
-            <h3>All-10 NIFTY Scalping Strategy Lab (Side-by-Side Leaderboard)</h3>
-            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 10 strategies fairly by Net P&amp;L</small>
+            <h3>All-20 NIFTY Scalping Strategy Lab (Top 4 Kept + 16 New)</h3>
+            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 20 strategies fairly by Net P&amp;L</small>
           </div>
           <div className="scalper-form-grid">
             <label>
@@ -752,23 +752,19 @@ export default function NiftyScalper({
             </label>
             <label>
               Option SL (pts)
-              <input type="number" min={3} max={30} step={0.5} value={labCfg.stopLossPts} onChange={(e) => setLabCfg((p) => ({ ...p, stopLossPts: Math.max(3, Number(e.target.value) || 7) }))} />
+              <input type="number" min={1} max={100} step={0.5} value={labCfg.stopLossPts} onChange={(e) => setLabCfg((p) => ({ ...p, stopLossPts: Math.max(1, Number(e.target.value) || 7) }))} />
             </label>
             <label>
               Breakeven at (pts)
-              <input type="number" min={2} max={30} step={0.5} value={labCfg.breakevenPts} onChange={(e) => setLabCfg((p) => ({ ...p, breakevenPts: Math.max(2, Number(e.target.value) || 8) }))} />
+              <input type="number" min={1} max={100} step={0.5} value={labCfg.breakevenPts} onChange={(e) => setLabCfg((p) => ({ ...p, breakevenPts: Math.max(1, Number(e.target.value) || 8) }))} />
             </label>
             <label>
               Target (pts, 0=trail)
-              <input type="number" min={0} max={100} step={1} value={labCfg.targetPts} onChange={(e) => setLabCfg((p) => ({ ...p, targetPts: Math.max(0, Number(e.target.value) || 0) }))} />
+              <input type="number" min={0} max={200} step={1} value={labCfg.targetPts} onChange={(e) => setLabCfg((p) => ({ ...p, targetPts: Math.max(0, Number(e.target.value) || 0) }))} />
             </label>
             <label>
               Max Trades / Day
-              <input type="number" min={1} max={15} value={labCfg.maxTradesPerDay} onChange={(e) => setLabCfg((p) => ({ ...p, maxTradesPerDay: Math.max(1, Math.min(15, Number(e.target.value) || 4)) }))} />
-            </label>
-            <label>
-              S1 Opt Target (10–20)
-              <input type="number" min={10} max={20} value={labCfg.s1TargetPts} onChange={(e) => setLabCfg((p) => ({ ...p, s1TargetPts: Math.max(10, Math.min(20, Number(e.target.value) || 15)) }))} />
+              <input type="number" min={1} max={20} value={labCfg.maxTradesPerDay} onChange={(e) => setLabCfg((p) => ({ ...p, maxTradesPerDay: Math.max(1, Math.min(20, Number(e.target.value) || 4)) }))} />
             </label>
             <label>
               Charges / Trade ₹ (0=auto ₹{autoChargesForLots(labCfg.lots)})
@@ -777,10 +773,10 @@ export default function NiftyScalper({
           </div>
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Runs ORB, VWAP Pullback, PDH/PDL Sweep, Strategy 1 (15m All-Touch), EMA 9/21/50, Opening Mean-Rev, Round-100, Narrow CPR/IB, Gamma Spike &amp; Failed Breakout Trap on the exact same data. Click any row below to inspect its trades.
+              Kept Top 4 (VWAP Pullback, Round-100, Narrow CPR/IB, PDH/PDL Sweep) + 16 new strategies (Supertrend, BB Squeeze, RSI Hook, MACD, Donchian 20, Gap Fill, Gap-and-Go, 1st-Hr Break, Pin Bar, Engulfing, Double B/T, 3-Bar Burst, VWAP ±1.5σ, Option VWAP Cross, Option Day-High, Midday Box).
             </small>
             <button type="button" className="scalper-btn-arm" disabled={labBusy || !expiry} onClick={() => runStrategyLab(false)}>
-              {labBusy ? "Running all 10 strategies…" : "Run All 10 Backtests"}
+              {labBusy ? "Running all 20 strategies…" : "Run All 20 Backtests"}
             </button>
           </div>
         </div>
@@ -835,12 +831,12 @@ export default function NiftyScalper({
               <input type="number" min={1} max={50} value={s1Cfg.lots} onChange={(e) => setS1Cfg((p) => ({ ...p, lots: Math.max(1, Number(e.target.value) || 1) }))} />
             </label>
             <label>
-              Option Target (10–20 pts)
-              <input type="number" min={10} max={20} step={1} value={s1Cfg.targetPts} onChange={(e) => setS1Cfg((p) => ({ ...p, targetPts: Math.max(10, Math.min(20, Number(e.target.value) || 15)) }))} />
+              Option Target (pts, 0=trail)
+              <input type="number" min={0} max={200} step={1} value={s1Cfg.targetPts} onChange={(e) => setS1Cfg((p) => ({ ...p, targetPts: Math.max(0, Math.min(200, Number(e.target.value) || 0)) }))} />
             </label>
             <label>
-              Min Spot SL (≥ 15 pts)
-              <input type="number" min={15} max={100} step={1} value={s1Cfg.minSlPts} onChange={(e) => setS1Cfg((p) => ({ ...p, minSlPts: Math.max(15, Number(e.target.value) || 15) }))} />
+              Min Spot SL (pts)
+              <input type="number" min={1} max={200} step={1} value={s1Cfg.minSlPts} onChange={(e) => setS1Cfg((p) => ({ ...p, minSlPts: Math.max(1, Number(e.target.value) || 15) }))} />
             </label>
             <label>
               50% Cut Candle (pts)
@@ -1610,7 +1606,7 @@ export default function NiftyScalper({
         <div className="scalper-card">
           <div className="scalper-card-head">
             <h3>
-              All-10 Leaderboard · {labResult.expiry}
+              All-20 Leaderboard · {labResult.expiry}
               {labResult.fromDate && labResult.toDate ? ` · ${fmtDateShort(labResult.fromDate)} – ${fmtDateShort(labResult.toDate)}` : ""}
             </h3>
             <div className="scalper-actions">
@@ -1758,7 +1754,7 @@ export default function NiftyScalper({
         return (
           <div className="scalper-card scalper-saved-strip">
             <div className="scalper-card-head">
-              <h3>Saved DB Reports ({isLab ? "All 10 Lab" : isS1 ? "Strategy 1 · 15m" : isExpiry ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
+              <h3>Saved DB Reports ({isLab ? "All 20 Lab" : isS1 ? "Strategy 1 · 15m" : isExpiry ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
               <div className="scalper-actions">
                 <small>{savedReports.length} saved · {groups.length} group(s) · 0 API calls</small>
                 <button
