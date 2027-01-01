@@ -27,6 +27,27 @@ const fmtTime = (ms: number | null | undefined) =>
         second: "2-digit",
       })
     : "—";
+const fmtDateShort = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const d = new Date(`${iso}T12:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+  });
+};
+const fmtDateFull = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const d = new Date(`${iso}T12:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
 
 const DEFAULT_CFG = {
   candleSize: "1m",
@@ -708,12 +729,12 @@ export default function NiftyScalper({
             <div className="scalper-kpi is-profit">
               <span>Best Day</span>
               <b>{expResult.summary.bestDay ? signedMoney(expResult.summary.bestDay.netPnlInr) : "—"}</b>
-              <small>{expResult.summary.bestDay ? `${expResult.summary.bestDay.date} · ${expResult.summary.bestDay.strike}` : "—"}</small>
+              <small>{expResult.summary.bestDay ? `${fmtDateFull(expResult.summary.bestDay.date)} · ${expResult.summary.bestDay.strike}` : "—"}</small>
             </div>
             <div className="scalper-kpi is-loss">
               <span>Worst Day</span>
               <b>{expResult.summary.worstDay ? signedMoney(expResult.summary.worstDay.netPnlInr) : "—"}</b>
-              <small>{expResult.summary.worstDay ? `${expResult.summary.worstDay.date} · ${expResult.summary.worstDay.strike}` : "—"}</small>
+              <small>{expResult.summary.worstDay ? `${fmtDateFull(expResult.summary.worstDay.date)} · ${expResult.summary.worstDay.strike}` : "—"}</small>
             </div>
           </div>
 
@@ -735,7 +756,7 @@ export default function NiftyScalper({
                       <div className="scalper-day-bar-track">
                         <div className={`scalper-day-bar-fill${pos ? " is-pos" : " is-neg"}`} style={{ height: `${Math.max(8, pct)}%` }} />
                       </div>
-                      <b>{d.weekday} {d.date.slice(5)}</b>
+                      <b>{d.weekday}, {fmtDateShort(d.date)}</b>
                       <small>{d.selectedStrike} · {d.metrics.trades}T</small>
                     </button>
                   );
@@ -755,7 +776,7 @@ export default function NiftyScalper({
                 {(expResult.days || []).map((d: any) => (
                   <React.Fragment key={d.date}>
                     <tr className="scalper-clickable-row" onClick={() => setExpandedDay(expandedDay === d.date ? "" : d.date)}>
-                      <td>{d.date}</td>
+                      <td>{fmtDateFull(d.date)}</td>
                       <td>{d.weekday}</td>
                       <td><b>{d.selectedStrike}</b></td>
                       <td>{d.dayOpenSpot ? `₹${d.dayOpenSpot}` : "—"}</td>
