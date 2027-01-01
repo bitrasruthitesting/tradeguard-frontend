@@ -74,7 +74,14 @@ const TF_PRESETS: Record<"5m" | "1m", Record<string, number>> = {
   },
 };
 const autoChargesForLots = (lots: number) => Math.round(50 + Math.max(1, lots || 1) * 22);
-const autoMaxLossForLots = (lots: number) => Math.max(2000, Math.max(1, lots || 1) * 1200);
+
+const DEFAULT_RISK_SETTINGS = {
+  scalperMaxLossPerLotInr: 1200,
+  scalperProfitFloorPerLotInr: 1500,
+  scalperProfitFloorPct: 0.5,
+  scalperMaxConsecutiveLosses: 3,
+  scalperMinAutoMaxLossInr: 2000,
+};
 
 const DEFAULT_CFG = {
   candleSize: "5m",
@@ -119,6 +126,28 @@ export default function NiftyScalper({
   const [expBusy, setExpBusy] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string>("");
   const [savedReports, setSavedReports] = useState<any[]>([]);
+  const [riskDefaults, setRiskDefaults] = useState<any>(DEFAULT_RISK_SETTINGS);
+
+  const autoMaxLossForLots = (lots: number) =>
+    Math.max(
+      Number(riskDefaults?.scalperMinAutoMaxLossInr || 2000),
+      Math.max(1, lots || 1) * Number(riskDefaults?.scalperMaxLossPerLotInr || 1200),
+    );
+
+  useEffect(() => {
+    request("/api/settings/risk")
+      .then((res) => {
+        if (res?.defaults) {
+          setRiskDefaults(res.defaults);
+          setCfg((prev: any) => ({
+            ...prev,
+            maxConsecutiveLosses: res.defaults.scalperMaxConsecutiveLosses ?? prev.maxConsecutiveLosses,
+            profitFloorPct: res.defaults.scalperProfitFloorPct ?? prev.profitFloorPct,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadSavedReports = async (kind: "SCALPER" | "SCALPER_EXPIRY") => {
     try {
@@ -423,18 +452,7 @@ export default function NiftyScalper({
               EXIT NOW
             </button>
           )}
-          {tab === "live" && liveStatus?.autoTuning?.applied && (
-        <div className="scalper-notice">
-          <b>Auto-tuned rules:</b> {liveStatus.autoTuning.summary}
-        </div>
-      )}
-      {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
-        <div className="scalper-notice">
-          Recommended strike: <b>{recommendation.selected.strike}</b> (score {recommendation.selected.score} · {recommendation.selected.reason})
-          {recommendation.skippedV1?.length ? ` · Skipping V1-armed strike(s): ${recommendation.skippedV1.join(", ")}` : ""}
-        </div>
-      )}
-      {tab === "live" && (
+          {tab === "live" && (
             <button type="button" className="scalper-btn-secondary" disabled={busy || !selectedContract} onClick={syncScalperOrders}>
               {busy ? "Working…" : "Sync SAHI"}
             </button>
@@ -546,6 +564,10 @@ export default function NiftyScalper({
           <label>
             Max Loss ₹ (0=auto ₹{autoMaxLossForLots(Number(cfg.lots))})
             <input type="number" step="500" min={0} value={cfg.maxDailyLossInr} onChange={(e) => setField("maxDailyLossInr", Number(e.target.value))} />
+          </label>
+          <label>
+            Max Consec Losses (0=off)
+            <input type="number" step="1" min={0} max={20} value={cfg.maxConsecutiveLosses} onChange={(e) => setField("maxConsecutiveLosses", Math.max(0, Number(e.target.value) || 0))} />
           </label>
           <label>
             Charges / Trade ₹ (0=auto ₹{autoChargesForLots(Number(cfg.lots))})
@@ -660,12 +682,12 @@ export default function NiftyScalper({
             <div className="scalper-kpi">
               <span>Profit Floor Lock</span>
               <b>{liveStatus?.locks?.profitFloorInr != null ? signedMoney(liveStatus.locks.profitFloorInr) : "—"}</b>
-              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || Math.max(2000, Number(cfg.lots) * 2000)}</small>
+              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || autoMaxLossForLots(Number(cfg.lots))} · Lunch {cfg.skipLunchChop ? "skip" : "ON"}</small>
             </div>
             <div className="scalper-kpi">
               <span>Trades / Streak</span>
               <b>{liveStatus?.tradesCount || 0} / {cfg.maxTradesPerDay}</b>
-              <small>{liveStatus?.consecutiveLosses || 0} consec loss(es)</small>
+              <small>{liveStatus?.consecutiveLosses || 0} consec loss(es){Number(cfg.maxConsecutiveLosses) > 0 ? ` (cap ${cfg.maxConsecutiveLosses})` : " (cap off)"}</small>
             </div>
           </div>
 
@@ -757,35 +779,6 @@ export default function NiftyScalper({
         </>
       )}
 
-      {(tab === "backtest" || tab === "expiry") && savedReports.length > 0 && (
-        <div className="scalper-card scalper-saved-strip">
-          <div className="scalper-card-head">
-            <h3>Saved DB Reports ({tab === "expiry" ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
-            <small>{savedReports.length} saved · click to load instantly (0 API calls)</small>
-          </div>
-          <div className="scalper-saved-chips">
-            {savedReports.map((r: any) => {
-              const net = Number(r.metrics?.totalNetPnlInr ?? r.metrics?.netPnlInr ?? NaN);
-              const isPos = Number.isFinite(net) && net >= 0;
-              return (
-                <button
-                  type="button"
-                  key={r.id}
-                  className="scalper-saved-chip"
-                  onClick={() => openSavedReport(r.id, tab === "expiry" ? "SCALPER_EXPIRY" : "SCALPER")}
-                >
-                  <b>{r.label || r.keyDate}</b>
-                  {Number.isFinite(net) && (
-                    <span className={isPos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(net)}</span>
-                  )}
-                  <small>{r.createdAt ? new Date(r.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {tab === "expiry" && expResult && (
         <div className="scalper-card">
           <div className="scalper-card-head">
@@ -863,11 +856,19 @@ export default function NiftyScalper({
             <table>
               <thead>
                 <tr>
-                  <th>Date</th><th>Day</th><th>Auto Strike</th><th>Open Spot</th><th>Trades</th><th>Win %</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th></th>
+                  <th>Date</th><th>Day</th><th>Auto Strike</th><th>Open Spot</th><th>Trades</th><th>Win %</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th>Lock / Lunch</th><th></th>
                 </tr>
               </thead>
               <tbody>
-                {(expResult.days || []).map((d: any) => (
+                {(expResult.days || []).map((d: any) => {
+                  const diag = d.diagnostics;
+                  const lockTxt = diag?.stoppedBy && diag.stoppedBy !== "NONE" ? diag.stoppedBy.replace("_LOCK", "").replace("CONSECUTIVE_LOSS", "STREAK") : "—";
+                  const lunchTxt = diag
+                    ? diag.skipLunchChop
+                      ? `${diag.lunchSignalsBlocked || 0} blk`
+                      : `${diag.lunchTradesTaken || 0} taken`
+                    : "—";
+                  return (
                   <React.Fragment key={d.date}>
                     <tr className="scalper-clickable-row" onClick={() => setExpandedDay(expandedDay === d.date ? "" : d.date)}>
                       <td>{fmtDateFull(d.date)}</td>
@@ -881,11 +882,12 @@ export default function NiftyScalper({
                       <td className={d.metrics.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(d.metrics.netPnlInr)}</td>
                       <td>{d.metrics.profitFactor}</td>
                       <td>{money(d.metrics.maxDrawdownInr)}</td>
+                      <td className="scalper-diag-cell" title={diag?.stoppedReason || ""}>{lockTxt} · L:{lunchTxt}</td>
                       <td style={{ color: "#7ef0be", fontSize: "9.5px" }}>{expandedDay === d.date ? "Hide" : "Trades"}</td>
                     </tr>
                     {expandedDay === d.date && (
                       <tr>
-                        <td colSpan={12} style={{ background: "#071219", padding: "10px" }}>
+                        <td colSpan={13} style={{ background: "#071219", padding: "10px" }}>
                           {d.trades?.length ? (
                             <table>
                               <thead>
@@ -915,7 +917,8 @@ export default function NiftyScalper({
                       </tr>
                     )}
                   </React.Fragment>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -942,6 +945,14 @@ export default function NiftyScalper({
           </div>
           {btResult.autoTuning?.applied && (
             <div className="scalper-notice"><b>Auto-tuned rules:</b> {btResult.autoTuning.summary}</div>
+          )}
+          {btResult.diagnostics && (
+            <div className="scalper-diag-line">
+              <span>Max Loss cap: <b>−₹{btResult.diagnostics.maxDailyLossInr}</b></span>
+              <span>Streak cap: <b>{btResult.diagnostics.maxConsecutiveLosses > 0 ? `${btResult.diagnostics.maxConsecutiveLosses}L` : "OFF"}</b></span>
+              <span>Ended by: <b>{btResult.diagnostics.stoppedBy !== "NONE" ? btResult.diagnostics.stoppedBy : "End of session"}</b>{btResult.diagnostics.stoppedReason ? ` (${btResult.diagnostics.stoppedReason})` : ""}</span>
+              <span>Lunch (12:15–13:15): <b>{btResult.diagnostics.skipLunchChop ? `SKIP (${btResult.diagnostics.lunchSignalsBlocked} signal(s) blocked)` : `ON (${btResult.diagnostics.lunchTradesTaken} trade(s) taken)`}</b></span>
+            </div>
           )}
           <div className="scalper-kpi-grid">
             <div className={`scalper-kpi${btResult.metrics.netPnlInr >= 0 ? " is-profit" : " is-loss"}`}>
@@ -1009,6 +1020,34 @@ export default function NiftyScalper({
                 {!(btResult.trades?.length) && <tr><td colSpan={13} style={{ color: "#78919b" }}>No qualifying scalp signals found on this date/strike. Try switching 1m/5m or lowering Min Vol Ratio.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+      {(tab === "backtest" || tab === "expiry") && savedReports.length > 0 && (
+        <div className="scalper-card scalper-saved-strip">
+          <div className="scalper-card-head">
+            <h3>Saved DB Reports ({tab === "expiry" ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
+            <small>{savedReports.length} saved · click to load instantly (0 API calls)</small>
+          </div>
+          <div className="scalper-saved-chips">
+            {savedReports.map((r: any) => {
+              const net = Number(r.metrics?.totalNetPnlInr ?? r.metrics?.netPnlInr ?? NaN);
+              const isPos = Number.isFinite(net) && net >= 0;
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  className="scalper-saved-chip"
+                  onClick={() => openSavedReport(r.id, tab === "expiry" ? "SCALPER_EXPIRY" : "SCALPER")}
+                >
+                  <b>{r.label || r.keyDate}</b>
+                  {Number.isFinite(net) && (
+                    <span className={isPos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(net)}</span>
+                  )}
+                  <small>{r.createdAt ? new Date(r.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

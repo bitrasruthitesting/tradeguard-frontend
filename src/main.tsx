@@ -2867,10 +2867,104 @@ function DisabledLive({
 }
 
 function SettingsPage({ health }: { health: any }) {
+  const [risk, setRisk] = useState({
+    v1MaxLossPerLotInr: 2000,
+    v1ProfitFloorPerLotInr: 2000,
+    v1ProfitFloorPct: 0.5,
+    v1MaxConsecutiveLosses: 3,
+    scalperMaxLossPerLotInr: 1200,
+    scalperProfitFloorPerLotInr: 1500,
+    scalperProfitFloorPct: 0.5,
+    scalperMaxConsecutiveLosses: 3,
+    scalperMinAutoMaxLossInr: 2000,
+  });
+  const [riskMsg, setRiskMsg] = useState("");
+  const [riskErr, setRiskErr] = useState("");
+  const [riskBusy, setRiskBusy] = useState(false);
+
+  useEffect(() => {
+    request("/api/settings/risk")
+      .then((res) => {
+        if (res?.defaults) setRisk((prev) => ({ ...prev, ...res.defaults }));
+      })
+      .catch(() => {});
+  }, []);
+
+  const saveRisk = async () => {
+    setRiskBusy(true);
+    setRiskMsg("");
+    setRiskErr("");
+    try {
+      const res = await request("/api/settings/risk", {
+        method: "PUT",
+        headers: csrfHeaders(),
+        body: JSON.stringify(risk),
+      });
+      if (res?.defaults) setRisk((prev) => ({ ...prev, ...res.defaults }));
+      setRiskMsg(
+        res?.persisted
+          ? "Saved default max loss per lot to MongoDB. Applies immediately to V1 Live and Scalper (Live & Backtest)."
+          : "Saved in memory for this session (MongoDB offline).",
+      );
+    } catch (e: any) {
+      setRiskErr(e.message || "Could not save risk settings.");
+    } finally {
+      setRiskBusy(false);
+    }
+  };
+
+  const setNum = (k: keyof typeof risk, v: string) =>
+    setRisk((prev) => ({ ...prev, [k]: Number(v) }));
+
   return (
     <section className="panel disabled-panel">
       <div className="eyebrow">SYSTEM CONFIGURATION</div>
       <h2>Current strategy and execution</h2>
+      <div className="settings-guardrails">
+        <div className="level-heading">
+          <div className="eyebrow">DEFAULT RISK PER LOT</div>
+          <span>Saved in MongoDB · applies to Live &amp; Backtest</span>
+        </div>
+        <div className="form-grid" style={{ maxWidth: 760 }}>
+          <label>
+            Scalper Max Loss / lot (₹)
+            <input type="number" min={300} step={100} value={risk.scalperMaxLossPerLotInr} onChange={(e) => setNum("scalperMaxLossPerLotInr", e.target.value)} />
+          </label>
+          <label>
+            Scalper Min Auto Max Loss (₹)
+            <input type="number" min={500} step={100} value={risk.scalperMinAutoMaxLossInr} onChange={(e) => setNum("scalperMinAutoMaxLossInr", e.target.value)} />
+          </label>
+          <label>
+            Scalper Profit Floor Trigger / lot (₹)
+            <input type="number" min={300} step={100} value={risk.scalperProfitFloorPerLotInr} onChange={(e) => setNum("scalperProfitFloorPerLotInr", e.target.value)} />
+          </label>
+          <label>
+            Scalper Max Consec Losses (0=off)
+            <input type="number" min={0} max={20} step={1} value={risk.scalperMaxConsecutiveLosses} onChange={(e) => setNum("scalperMaxConsecutiveLosses", e.target.value)} />
+          </label>
+          <label>
+            V1 Live Max Loss / lot (₹)
+            <input type="number" min={500} step={100} value={risk.v1MaxLossPerLotInr} onChange={(e) => setNum("v1MaxLossPerLotInr", e.target.value)} />
+          </label>
+          <label>
+            V1 Live Profit Floor / lot (₹)
+            <input type="number" min={500} step={100} value={risk.v1ProfitFloorPerLotInr} onChange={(e) => setNum("v1ProfitFloorPerLotInr", e.target.value)} />
+          </label>
+          <label>
+            V1 Profit Floor Lock % (0.1–0.95)
+            <input type="number" min={0.1} max={0.95} step={0.05} value={risk.v1ProfitFloorPct} onChange={(e) => setNum("v1ProfitFloorPct", e.target.value)} />
+          </label>
+          <label>
+            V1 Max Consec Losses (0=off)
+            <input type="number" min={0} max={20} step={1} value={risk.v1MaxConsecutiveLosses} onChange={(e) => setNum("v1MaxConsecutiveLosses", e.target.value)} />
+          </label>
+        </div>
+        {riskMsg && <p className="status-note" style={{ maxWidth: 760 }}>{riskMsg}</p>}
+        {riskErr && <p className="inline-error" style={{ maxWidth: 760 }}>{riskErr}</p>}
+        <button type="button" className="primary-button" style={{ maxWidth: 260 }} disabled={riskBusy} onClick={saveRisk}>
+          {riskBusy ? "Saving…" : "Save Default Risk Limits"}
+        </button>
+      </div>
       <div className="settings-list">
         <p>
           <b>Default strategy candle interval</b>
