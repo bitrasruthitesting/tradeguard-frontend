@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import "./styles.css";
 const NiftyV2 = React.lazy(() => import("./NiftyV2"));
+const NiftyScalper = React.lazy(() => import("./NiftyScalper"));
 
 const API =
   import.meta.env.VITE_API_URL ||
@@ -1155,6 +1156,13 @@ function App() {
             label="Nifty Live Monitor"
           />
           <NavButton
+            id="scalper"
+            active={page}
+            onClick={navigatePage}
+            icon={<ShieldCheck size={17} />}
+            label="Nifty Scalper"
+          />
+          <NavButton
             id="goldm"
             active={page}
             onClick={navigatePage}
@@ -1215,6 +1223,7 @@ function App() {
                   backtest: "Backtesting",
                   "nifty-v2": "Nifty V2 Backtest",
                   nifty: "Nifty Live Monitor",
+                  scalper: "Nifty Live Scalper",
                   goldm: "GoldM Live Monitor",
                   journal: "Trading Journal",
                   settings: "Strategy Settings",
@@ -1222,7 +1231,7 @@ function App() {
               }
             </h1>
           </div>
-          {page === "nifty" && (
+          {(page === "nifty" || page === "scalper") && (
             <span className="read-only-badge">
               <ShieldCheck size={14} /> DAILY ARM KEY REQUIRED
             </span>
@@ -1234,6 +1243,11 @@ function App() {
         {page === "nifty-v2" && (
           <React.Suspense fallback={<p>Loading Nifty V2…</p>}>
             <NiftyV2 {...{ request, csrfHeaders, todayIST, strikeWindow, strikeLabel }} />
+          </React.Suspense>
+        )}
+        {page === "scalper" && (
+          <React.Suspense fallback={<p>Loading Nifty Scalper…</p>}>
+            <NiftyScalper {...{ request, csrfHeaders, todayIST, strikeWindow, strikeLabel }} />
           </React.Suspense>
         )}
         {page === "backtest" && (

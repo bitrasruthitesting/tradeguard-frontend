@@ -1,0 +1,571 @@
+import React, { useEffect, useState } from "react";
+import "./niftyScalper.css";
+
+interface Props {
+  request: (path: string, init?: RequestInit) => Promise<any>;
+  csrfHeaders: () => Record<string, string>;
+  todayIST: () => string;
+  strikeWindow: (contracts: any[], expiry: string, atmReference: number | null) => { rows: any[]; atmStrike: number | null };
+  strikeLabel: (item: any, window: any) => string;
+}
+
+const money = (v: unknown) =>
+  v == null || !Number.isFinite(Number(v))
+    ? "—"
+    : `${Number(v) < 0 ? "−" : ""}₹${Math.abs(Number(v)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const signedMoney = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${money(n)}`;
+};
+const fmtTime = (ms: number | null | undefined) =>
+  ms
+    ? new Date(ms).toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    : "—";
+
+const DEFAULT_CFG = {
+  candleSize: "1m",
+  lots: 1,
+  stopLossPts: 5,
+  breakevenPts: 5,
+  breakevenOffsetPts: 1,
+  targetPts: 0,
+  adverseFlipPts: 3,
+  timeStopMinutes: 3,
+  breakoutLookback: 3,
+  minVolRatio: 1.25,
+  maxSpreadPts: 1.0,
+  maxTradesPerDay: 12,
+  maxConsecutiveLosses: 3,
+  maxDailyLossInr: 0,
+  profitFloorActivationInr: 0,
+  profitFloorPct: 0.5,
+  roundTripChargesPerTradeInr: 75,
+  skipLunchChop: true,
+};
+
+export default function NiftyScalper({
+  request,
+  csrfHeaders,
+  todayIST,
+  strikeWindow,
+  strikeLabel,
+}: Props) {
+  const [tab, setTab] = useState<"live" | "backtest">("live");
+  const [date, setDate] = useState(todayIST());
+  const [catalog, setCatalog] = useState<any>(null);
+  const [expiry, setExpiry] = useState("");
+  const [strike, setStrike] = useState("");
+  const [cfg, setCfg] = useState<any>(DEFAULT_CFG);
+  const [armKey, setArmKey] = useState("");
+  const [liveStatus, setLiveStatus] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [btResult, setBtResult] = useState<any>(null);
+  const [btBusy, setBtBusy] = useState(false);
+
+  const loadContracts = async (targetDate: string) => {
+    try {
+      const data = await request(`/api/market/contracts?market=NIFTY&date=${targetDate}`);
+      setCatalog(data);
+      const nextExp = data.expiries?.includes(expiry) ? expiry : data.expiries?.[0] || "";
+      setExpiry(nextExp);
+      const win = strikeWindow(data.contracts || [], nextExp, data.atmReference ?? null);
+      if (!strike && win.atmStrike != null) setStrike(String(win.atmStrike));
+    } catch (e: any) {
+      setErr(e.message || "Could not load NIFTY contracts.");
+    }
+  };
+
+  useEffect(() => {
+    void loadContracts(tab === "live" ? todayIST() : date);
+  }, [tab, date]);
+
+  const fetchStatus = async () => {
+    try {
+      setLiveStatus(await request("/api/scalper/status"));
+    } catch {
+      // Keep previous status cleanly
+    }
+  };
+
+  useEffect(() => {
+    void fetchStatus();
+    const timer = window.setInterval(fetchStatus, liveStatus?.armed ? 2500 : 10000);
+    return () => window.clearInterval(timer);
+  }, [Boolean(liveStatus?.armed)]);
+
+  const win = strikeWindow(catalog?.contracts || [], expiry, catalog?.atmReference ?? null);
+  const allRows = (catalog?.contracts || [])
+    .filter((x: any) => x.expiry === expiry && x.CE && x.PE)
+    .sort((a: any, b: any) => a.strike - b.strike);
+  const strikeOptions = win.rows.length ? win.rows : allRows;
+  const selectedContract =
+    strikeOptions.find((x: any) => String(x.strike) === String(strike)) ||
+    allRows.find((x: any) => String(x.strike) === String(strike)) ||
+    null;
+
+  const setField = (k: string, v: any) => setCfg((prev: any) => ({ ...prev, [k]: v }));
+
+  const armLiveScalper = async () => {
+    if (!selectedContract) {
+      setErr("Select a NIFTY expiry and strike first.");
+      return;
+    }
+    if (!liveStatus?.globalArmed && !armKey) {
+      setErr("Enter today’s LIVE_ORDER_ARM_KEY to arm Live Scalper.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const body = await request("/api/scalper/arm", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ key: armKey, contract: selectedContract, config: cfg }),
+      });
+      setLiveStatus(body);
+      setArmKey("");
+      setMsg("LIVE Scalper armed. Real SAHI orders enabled with hard SL-LMT protection.");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disarmLiveScalper = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const body = await request("/api/scalper/arm", {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      setLiveStatus(body);
+      setMsg("Live Scalper disarmed.");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exitNow = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const body = await request("/api/scalper/exit", {
+        method: "POST",
+        headers: csrfHeaders(),
+      });
+      setLiveStatus(body.status);
+      setMsg("Emergency exit submitted.");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runBacktest = async () => {
+    if (!selectedContract) {
+      setErr("Select date, expiry and strike to backtest.");
+      return;
+    }
+    setBtBusy(true);
+    setErr("");
+    setBtResult(null);
+    try {
+      const res = await request("/api/scalper/backtest", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ contract: selectedContract, date, config: cfg }),
+      });
+      setBtResult(res);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBtBusy(false);
+    }
+  };
+
+  const pos = liveStatus?.position;
+  const dayNet = Number(liveStatus?.dayNetPnlInr || 0);
+  const runNet = Number(pos?.runningPnl?.netPnlInr || 0);
+  const activePhase = liveStatus?.phase || "STOPPED";
+  const equityCurve: any[] = btResult?.equityCurve || [];
+
+  const renderEquitySvg = () => {
+    if (equityCurve.length < 2) return null;
+    const w = 900;
+    const h = 150;
+    const pad = 18;
+    const vals = [0, ...equityCurve.map((p) => Number(p.netPnlInr || 0))];
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = Math.max(100, max - min);
+    const xAt = (i: number) => pad + (i / (vals.length - 1)) * (w - pad * 2);
+    const yAt = (v: number) => h - pad - ((v - min) / span) * (h - pad * 2);
+    const pts = vals.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
+    const zeroY = yAt(0);
+    const finalVal = vals[vals.length - 1];
+    const stroke = finalVal >= 0 ? "#6df7ba" : "#ff7878";
+    return (
+      <div className="scalper-equity-wrap">
+        <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} aria-label="Scalper equity curve">
+          <line x1={pad} y1={zeroY} x2={w - pad} y2={zeroY} stroke="#2a4552" strokeDasharray="4 4" />
+          <polyline fill="none" stroke={stroke} strokeWidth="2.5" points={pts} />
+          {vals.map((v, i) =>
+            i === 0 ? null : <circle key={i} cx={xAt(i)} cy={yAt(v)} r="3" fill={v >= 0 ? "#6df7ba" : "#ff7878"} />
+          )}
+        </svg>
+      </div>
+    );
+  };
+
+  return (
+    <section className="scalper-shell">
+      <div className="scalper-top-bar">
+        <div className="scalper-tabs" role="tablist">
+          <button type="button" className={tab === "live" ? "active" : ""} onClick={() => setTab("live")}>
+            Live Scalper (Real Orders)
+          </button>
+          <button type="button" className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>
+            Scalper Backtest
+          </button>
+        </div>
+        <div className="scalper-actions">
+          <span className={`scalper-live-tag${activePhase === "IN_SCALP" ? " is-in-scalp" : liveStatus?.armed ? " is-armed" : ""}`}>
+            {activePhase === "IN_SCALP" ? "LIVE · IN SCALP" : liveStatus?.armed ? `LIVE · ${activePhase}` : "LIVE · STOPPED"}
+          </span>
+          {liveStatus?.armed && pos && (
+            <button type="button" className="scalper-btn-danger" disabled={busy} onClick={exitNow}>
+              EXIT NOW
+            </button>
+          )}
+          {liveStatus?.armed && (
+            <button type="button" className="scalper-btn-secondary" disabled={busy} onClick={disarmLiveScalper}>
+              Disarm
+            </button>
+          )}
+        </div>
+      </div>
+
+      {msg && <div className="scalper-notice">{msg}</div>}
+      {err && <div className="scalper-err">{err}</div>}
+      {liveStatus?.lastError && tab === "live" && <div className="scalper-err">{liveStatus.lastError}</div>}
+
+      <div className="scalper-card">
+        <div className="scalper-card-head">
+          <h3>{tab === "live" ? "Contract & Scalping Rules" : "Backtest Parameters"}</h3>
+          <small>
+            {selectedContract
+              ? `${selectedContract.CE.symbol} / ${selectedContract.PE.symbol} · ${Number(cfg.lots) * 65} qty`
+              : "Select expiry and strike"}
+          </small>
+        </div>
+        <div className="scalper-form-grid">
+          {tab === "backtest" && (
+            <label>
+              Date (IST)
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+          )}
+          <label>
+            Expiry
+            <select value={expiry} onChange={(e) => { setExpiry(e.target.value); setStrike(""); }} disabled={tab === "live" && liveStatus?.armed}>
+              {(catalog?.expiries || []).map((ex: string) => <option key={ex} value={ex}>{ex}</option>)}
+            </select>
+          </label>
+          <label>
+            Strike
+            <select value={strike} onChange={(e) => setStrike(e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
+              <option value="">Select strike</option>
+              {strikeOptions.map((item: any) => (
+                <option key={item.strike} value={item.strike}>
+                  {win.rows.length ? strikeLabel(item, win) : item.strike}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Timeframe
+            <select value={cfg.candleSize} onChange={(e) => setField("candleSize", e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
+              <option value="1m">1 minute (Fast)</option>
+              <option value="5m">5 minute (Clean)</option>
+            </select>
+          </label>
+          <label>
+            Lots (65 qty/lot)
+            <input type="number" min={1} max={50} value={cfg.lots} onChange={(e) => setField("lots", Number(e.target.value) || 1)} disabled={tab === "live" && liveStatus?.armed} />
+          </label>
+          <label>
+            Hard SL (pts)
+            <input type="number" step="0.5" min={1} value={cfg.stopLossPts} onChange={(e) => setField("stopLossPts", Number(e.target.value))} />
+          </label>
+          <label>
+            Breakeven at (pts)
+            <input type="number" step="0.5" min={1} value={cfg.breakevenPts} onChange={(e) => setField("breakevenPts", Number(e.target.value))} />
+          </label>
+          <label>
+            Target (pts, 0=trail)
+            <input type="number" step="1" min={0} value={cfg.targetPts} onChange={(e) => setField("targetPts", Number(e.target.value))} />
+          </label>
+          <label>
+            Adverse Flip Exit (pts)
+            <input type="number" step="0.5" min={0.5} value={cfg.adverseFlipPts} onChange={(e) => setField("adverseFlipPts", Number(e.target.value))} />
+          </label>
+          <label>
+            Time-Stop (min)
+            <input type="number" step="1" min={0} value={cfg.timeStopMinutes} onChange={(e) => setField("timeStopMinutes", Number(e.target.value))} />
+          </label>
+          <label>
+            Min Vol Ratio
+            <input type="number" step="0.05" min={0.5} value={cfg.minVolRatio} onChange={(e) => setField("minVolRatio", Number(e.target.value))} />
+          </label>
+          <label>
+            Max Scalps / Day
+            <input type="number" min={1} max={50} value={cfg.maxTradesPerDay} onChange={(e) => setField("maxTradesPerDay", Number(e.target.value))} />
+          </label>
+          <label>
+            Max Loss ₹ (0=auto)
+            <input type="number" step="500" min={0} value={cfg.maxDailyLossInr} onChange={(e) => setField("maxDailyLossInr", Number(e.target.value))} />
+          </label>
+          <label>
+            Charges / Trade ₹
+            <input type="number" step="5" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
+          </label>
+          <label className="scalper-check-label">
+            <input type="checkbox" checked={cfg.skipLunchChop} onChange={(e) => setField("skipLunchChop", e.target.checked)} />
+            Skip lunch chop (12:15–13:15)
+          </label>
+        </div>
+
+        {tab === "live" ? (
+          <div className="scalper-arm-row">
+            {!liveStatus?.armed && (
+              <label className="scalper-arm-key">
+                Daily Arm Key {liveStatus?.globalArmed ? "(already unlocked today)" : "(LIVE_ORDER_ARM_KEY)"}
+                <input type="password" value={armKey} onChange={(e) => setArmKey(e.target.value)} placeholder="Enter LIVE_ORDER_ARM_KEY" />
+              </label>
+            )}
+            <div className="scalper-actions">
+              {!liveStatus?.armed ? (
+                <button type="button" className="scalper-btn-arm" disabled={busy || !selectedContract} onClick={armLiveScalper}>
+                  {busy ? "Arming…" : "Arm Live Scalper (Real SAHI Orders)"}
+                </button>
+              ) : (
+                <small style={{ color: "#8cdbb9", fontFamily: "'DM Mono', monospace" }}>
+                  Last poll: {fmtTime(liveStatus?.lastPollAt)} IST · Separate from V1 (same-strike lock active)
+                </small>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="scalper-arm-row">
+            <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
+              Fetches historical SAHI {cfg.candleSize} CE/PE candles with OI for {date} and simulates exact giveback trail, flip exit, time-stop &amp; charges.
+            </small>
+            <button type="button" className="scalper-btn-arm" disabled={btBusy || !selectedContract} onClick={runBacktest}>
+              {btBusy ? "Running backtest…" : "Run Scalper Backtest"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {tab === "live" && (
+        <>
+          {pos && (
+            <div className={`scalper-position-banner${runNet < 0 ? " is-loss" : ""}`}>
+              <div className="scalper-pos-meta">
+                <b>IN SCALP · {pos.side} {pos.symbol} × {pos.qty}</b>
+                <span>
+                  Entry ₹{(pos.entryPaise / 100).toFixed(2)} · LTP ₹{((pos.runningPnl?.ltpPaise || pos.entryPaise) / 100).toFixed(2)} · Peak ₹{(pos.highWatermarkPaise / 100).toFixed(2)} · SL ₹{(pos.stopPaise / 100).toFixed(2)} · {pos.triggerType}
+                </span>
+              </div>
+              <div className="scalper-pos-pnl">
+                <strong>{signedMoney(runNet)}</strong>
+                <button type="button" className="scalper-btn-danger" disabled={busy} onClick={exitNow}>EXIT NOW</button>
+              </div>
+            </div>
+          )}
+
+          <div className="scalper-kpi-grid">
+            <div className={`scalper-kpi${dayNet > 0 ? " is-profit" : dayNet < 0 ? " is-loss" : ""}`}>
+              <span>Net Day P&amp;L</span>
+              <b>{signedMoney(dayNet)}</b>
+              <small>After ₹{Number(liveStatus?.dayChargesInr || 0).toFixed(0)} charges</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Gross Day P&amp;L</span>
+              <b>{signedMoney(liveStatus?.dayGrossPnlInr || 0)}</b>
+              <small>Peak Net {signedMoney(liveStatus?.dayPeakNetPnlInr || 0)}</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Profit Floor Lock</span>
+              <b>{liveStatus?.locks?.profitFloorInr != null ? signedMoney(liveStatus.locks.profitFloorInr) : "—"}</b>
+              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || Math.max(2000, Number(cfg.lots) * 2000)}</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Trades / Streak</span>
+              <b>{liveStatus?.tradesCount || 0} / {cfg.maxTradesPerDay}</b>
+              <small>{liveStatus?.consecutiveLosses || 0} consec loss(es)</small>
+            </div>
+          </div>
+
+          <div className="scalper-leg-grid">
+            {(["CE", "PE"] as const).map((side) => {
+              const q = liveStatus?.liveQuotes?.[side];
+              const ev = liveStatus?.lastEvaluation?.[side.toLowerCase()];
+              return (
+                <div key={side} className={`scalper-leg-card${ev?.qualified ? " is-ready" : ""}`}>
+                  <div className="scalper-leg-head">
+                    <b>{side} {ev?.qualified ? "· SIGNAL READY" : `· Score ${ev?.score ?? 0}`}</b>
+                    <strong>{q?.ltpPaise ? `₹${(q.ltpPaise / 100).toFixed(2)}` : "—"}</strong>
+                  </div>
+                  <div className="scalper-metrics-row">
+                    <div className="scalper-mini-cell"><span>Spread</span><b>{q?.spreadPaise != null ? `₹${(q.spreadPaise / 100).toFixed(2)}` : "—"}</b></div>
+                    <div className="scalper-mini-cell"><span>VWAP</span><b>{ev?.vwapPaise ? `₹${(ev.vwapPaise / 100).toFixed(2)}` : "—"}</b></div>
+                    <div className="scalper-mini-cell"><span>RSI / ADX</span><b>{ev?.rsi ?? "—"} / {ev?.adx ?? "—"}</b></div>
+                    <div className="scalper-mini-cell"><span>Vol Ratio</span><b>{ev?.volRatio != null ? `${ev.volRatio}x` : "—"}</b></div>
+                  </div>
+                  <span className="scalper-reason">{ev?.reason || "Arm Live Scalper to stream real-time micro-momentum signals."}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="scalper-lower-grid">
+            <div className="scalper-card">
+              <div className="scalper-card-head">
+                <h3>Live Scalp Trades</h3>
+                <small>{liveStatus?.trades?.length || 0} closed</small>
+              </div>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr><th>#</th><th>Side</th><th>Entry</th><th>Exit</th><th>Pts</th><th>Net ₹</th><th>Reason</th></tr>
+                  </thead>
+                  <tbody>
+                    {(liveStatus?.trades || []).map((t: any) => (
+                      <tr key={t.index}>
+                        <td>{t.index}</td>
+                        <td>{t.side}</td>
+                        <td>₹{t.entryPrice}</td>
+                        <td>₹{t.exitPrice}</td>
+                        <td>{t.points > 0 ? `+${t.points}` : t.points}</td>
+                        <td className={t.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(t.netPnlInr)}</td>
+                        <td>{t.exitReason}</td>
+                      </tr>
+                    ))}
+                    {!(liveStatus?.trades?.length) && <tr><td colSpan={7} style={{ color: "#78919b" }}>No closed scalps yet today.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="scalper-card">
+              <div className="scalper-card-head">
+                <h3>Scalper Activity Log</h3>
+                <small>{liveStatus?.logs?.length || 0} events</small>
+              </div>
+              <ul className="scalper-log-list">
+                {(liveStatus?.logs || []).map((l: any, i: number) => (
+                  <li key={`${l.at}-${i}`} className={l.kind === "LOSS" ? "is-loss" : l.kind === "ERROR" ? "is-error" : l.kind === "TRAIL" ? "is-trail" : ""}>
+                    <time>{fmtTime(l.at)}</time>
+                    <b>{l.kind}</b>
+                    <span>{l.message}</span>
+                  </li>
+                ))}
+                {!(liveStatus?.logs?.length) && <li style={{ gridTemplateColumns: "1fr", color: "#78919b" }}>Waiting for scalper activity…</li>}
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
+
+      {tab === "backtest" && btResult && (
+        <div className="scalper-card">
+          <div className="scalper-card-head">
+            <h3>Backtest Result · {btResult.date} ({btResult.candleSize})</h3>
+            <small>{btResult.barsProcessed} paired bars simulated</small>
+          </div>
+          <div className="scalper-kpi-grid">
+            <div className={`scalper-kpi${btResult.metrics.netPnlInr >= 0 ? " is-profit" : " is-loss"}`}>
+              <span>Net P&amp;L</span>
+              <b>{signedMoney(btResult.metrics.netPnlInr)}</b>
+              <small>Gross {signedMoney(btResult.metrics.grossPnlInr)}</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Charges</span>
+              <b>{money(btResult.metrics.chargesInr)}</b>
+              <small>{btResult.metrics.trades} round-trips</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Win Rate</span>
+              <b>{btResult.metrics.winRatePct}%</b>
+              <small>{btResult.metrics.wins}W / {btResult.metrics.losses}L</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Profit Factor</span>
+              <b>{btResult.metrics.profitFactor}</b>
+              <small>Max DD {money(btResult.metrics.maxDrawdownInr)}</small>
+            </div>
+            <div className="scalper-kpi is-profit">
+              <span>Avg Win</span>
+              <b>{signedMoney(btResult.metrics.avgWinInr)}</b>
+              <small>Best {signedMoney(btResult.metrics.bestTradeInr)}</small>
+            </div>
+            <div className="scalper-kpi is-loss">
+              <span>Avg Loss</span>
+              <b>{signedMoney(btResult.metrics.avgLossInr)}</b>
+              <small>Worst {signedMoney(btResult.metrics.worstTradeInr)}</small>
+            </div>
+          </div>
+          {renderEquitySvg()}
+          <div className="scalper-exit-pills">
+            {Object.entries(btResult.exitReasons || {}).map(([k, v]: any) => (
+              <span key={k} className="scalper-exit-pill">{k}: {v}</span>
+            ))}
+          </div>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>Hold</th><th>Exit Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(btResult.trades || []).map((t: any) => (
+                  <tr key={t.index}>
+                    <td>{t.index}</td>
+                    <td>{fmtTime(t.entryTime)}</td>
+                    <td>{t.side}</td>
+                    <td>{t.triggerType}</td>
+                    <td>₹{t.entryPrice}</td>
+                    <td>₹{t.peakPrice}</td>
+                    <td>₹{t.exitPrice}</td>
+                    <td>{t.points > 0 ? `+${t.points}` : t.points}</td>
+                    <td>{signedMoney(t.grossPnlInr)}</td>
+                    <td>₹{t.chargesInr}</td>
+                    <td className={t.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(t.netPnlInr)}</td>
+                    <td>{t.holdSeconds}s</td>
+                    <td>{t.exitReason}</td>
+                  </tr>
+                ))}
+                {!(btResult.trades?.length) && <tr><td colSpan={13} style={{ color: "#78919b" }}>No qualifying scalp signals found on this date/strike. Try switching 1m/5m or lowering Min Vol Ratio.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
