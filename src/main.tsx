@@ -1343,6 +1343,7 @@ function ReadOnlyMonitor({
   const [armMessage, setArmMessage] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
+  const manualExpandedRef = useRef(false);
   const collapseStorageKey = `tg-live-inputs-collapsed:${market}:${todayIST()}`;
   const [inputsCollapsed, setInputsCollapsed] = useState<boolean>(() => {
     try {
@@ -1352,6 +1353,7 @@ function ReadOnlyMonitor({
     }
   });
   const setCollapsedPersisted = (next: boolean) => {
+    manualExpandedRef.current = !next;
     setInputsCollapsed(next);
     try {
       localStorage.setItem(collapseStorageKey, next ? "1" : "0");
@@ -1360,6 +1362,7 @@ function ReadOnlyMonitor({
     }
   };
   useEffect(() => {
+    manualExpandedRef.current = false;
     try {
       setInputsCollapsed(localStorage.getItem(collapseStorageKey) === "1");
     } catch {
@@ -1470,6 +1473,16 @@ function ReadOnlyMonitor({
     .sort((a,b)=>a.strike-b.strike):[];
   const outsideWindow=market==="NIFTY"&&!needsAtm&&selected&&!strikeChoices.rows.includes(selected);
   const executionPlan = armStatus?.plans?.find((item:any)=>item.market===market && item.date===todayIST());
+  const isArmedPlan = Boolean(executionPlan);
+  useEffect(() => {
+    if (!isArmedPlan || manualExpandedRef.current) return;
+    setInputsCollapsed(true);
+    try {
+      localStorage.setItem(collapseStorageKey, "1");
+    } catch {
+      // Ignore storage quota/privacy mode errors.
+    }
+  }, [isArmedPlan, collapseStorageKey]);
   const monitored = executionPlan?.monitoredPair ?? selected;
   const [checkClock, setCheckClock] = useState(Date.now);
   useEffect(() => {
