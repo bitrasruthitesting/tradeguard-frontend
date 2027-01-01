@@ -636,8 +636,8 @@ export default function NiftyScalper({
       {tab === "lab" ? (
         <div className="scalper-card">
           <div className="scalper-card-head">
-            <h3>All-40 NIFTY Scalping Strategy Lab (Original 20 + 20 Brand-New Unique)</h3>
-            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 40 strategies fairly by Net P&amp;L</small>
+            <h3>All-40 NIFTY Scalping Strategy Lab (Kept Top 20 + 20 New Unique)</h3>
+            <small>Round 3 · Fetches Spot + ATM CE/PE once &amp; ranks all 40 strategies fairly by Net P&amp;L</small>
           </div>
           <div className="scalper-form-grid">
             <label>
@@ -701,7 +701,7 @@ export default function NiftyScalper({
           </div>
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Original 20 + 20 new unique: BB Squeeze, Inside-Bar, NR4, Camarilla H4/L4 &amp; H3/L3, Narrow CPR, Supertrend Flip, MACD Hist, Heikin-Ashi Thrust, EMA 9/21 Pullback, 3-Bar Flag, VWAP ±2σ Fade, PDH/PDL Trap, RSI Hook, Pin-Bar Sweep, Option Divergence, Opt VWAP Reclaim, Opt 3-Bar Burst, 15m ORB, Z-Score Snapback.
+              Kept Top 20 + 20 new popular unique: Chandelier Flip, Hull MA, ADX+DI, Option Straddle Exp, PSAR Flip, Ichimoku TK, CCI ±100, Williams %R, FVG Retest, BOS Pullback, W/M Pattern, Engulfing@VWAP, Tweezer, Round-100 Break, PDC Bounce, IB Failed-Break, Gap-and-Go, PM VWAP Resume, Closing Burst, Option Vol Climax.
             </small>
             <button type="button" className="scalper-btn-arm" disabled={labBusy || !expiry} onClick={() => runStrategyLab(false)}>
               {labBusy ? "Running all 40 strategies…" : "Run All 40 Backtests"}
@@ -1452,7 +1452,7 @@ export default function NiftyScalper({
             {[
               { id: "ALL", label: `All (${(labResult.leaderboard || []).length})` },
               { id: "NEW", label: `New 20 (${(labResult.leaderboard || []).filter((r: any) => r.batch === "new").length})` },
-              { id: "CORE", label: `Original 20 (${(labResult.leaderboard || []).filter((r: any) => r.batch !== "new").length})` },
+              { id: "CORE", label: `Kept Top 20 (${(labResult.leaderboard || []).filter((r: any) => r.batch !== "new").length})` },
               ...["Breakout", "Trend", "Reversal", "OptionFlow", "Levels", "Momentum", "Fade"].map((st) => ({
                 id: st,
                 label: st,
