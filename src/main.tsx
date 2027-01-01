@@ -2324,19 +2324,25 @@ function ReadOnlyMonitor({
               const breakLeg = lt.breakSide === "CE" ? lt.ce : lt.breakSide === "PE" ? lt.pe : null;
               return (
                 <div className={`live-tracker-card mode-${String(lt.mode || "").toLowerCase()}`} aria-label="Live target and next move tracker">
-                  <div className="live-tracker-head">
-                    <span className="live-tracker-badge">{modeLabel}</span>
-                    <small>Updated {checkTime(lt.updatedAt)} IST</small>
-                  </div>
                   <div className="live-next-move">
-                    <span className="live-next-move-label">Next Move</span>
-                    <p>{lt.nextMove}</p>
+                    <div className="live-next-move-main">
+                      <span className="live-tracker-badge">
+                        <i className={`live-pulse-dot${lt.mode === "PAUSED" ? " is-warn" : ""}`} />
+                        {modeLabel}
+                      </span>
+                      <p className="live-next-move-text">{lt.nextMove}</p>
+                      <small className="live-tracker-time">{checkTime(lt.updatedAt)} IST</small>
+                    </div>
                     {lt.midRangeScore && lt.mode === "REENTRY_WATCH" && (
-                      <small className={lt.midRangeScore.qualified ? "tick-fresh" : "tick-stale"}>
-                        Mid-range score ({lt.midRangeScore.side}): {lt.midRangeScore.score}/100
-                        {lt.midRangeScore.qualified ? " ✓ QUALIFIED" : ` (need ${lt.midRangeScore.threshold})`}
-                        {lt.midRangeScore.notes?.length ? ` · ${lt.midRangeScore.notes.join(" · ")}` : ""}
-                      </small>
+                      <div className="live-midrange-strip">
+                        <span className={`live-midrange-pill${lt.midRangeScore.qualified ? " is-ok" : ""}`}>
+                          Mid-range ({lt.midRangeScore.side}): {lt.midRangeScore.score}/100
+                          {lt.midRangeScore.qualified ? " · QUALIFIED" : ` (need ${lt.midRangeScore.threshold})`}
+                        </span>
+                        {lt.midRangeScore.notes?.length ? (
+                          <small className="live-midrange-notes">{lt.midRangeScore.notes.join(" · ")}</small>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                   <div className="live-leg-grid">
@@ -2349,17 +2355,31 @@ function ReadOnlyMonitor({
                       return (
                         <div key={key} className={`live-leg-box${isEntry ? " is-entry" : ""}${isBreak ? " is-break" : ""}`}>
                           <div className="live-leg-top">
-                            <b>{key.toUpperCase()} {isEntry ? "· ACTIVE" : isBreak ? "· BREAK" : ""}</b>
-                            <span className={leg.fresh ? "tick-fresh" : "tick-stale"}>
-                              {fmtPaise(leg.ltpPaise)} {leg.fresh ? "●" : "○"}
+                            <div className="live-leg-id">
+                              <b>{key.toUpperCase()} {isEntry ? "· ACTIVE" : isBreak ? "· BREAK" : ""}</b>
+                              <small className="live-leg-symbol">{leg.symbol}</small>
+                            </div>
+                            <span className={`live-leg-ltp ${leg.fresh ? "tick-fresh" : "tick-stale"}`}>
+                              {fmtPaise(leg.ltpPaise)} <i className={`live-tick-dot${leg.fresh ? " is-fresh" : ""}`} />
                             </span>
                           </div>
-                          <small className="live-leg-symbol">{leg.symbol}</small>
                           <div className="live-leg-levels">
-                            <span>Low {fmtPaise(leg.lowPaise)}</span>
-                            <span>High {fmtPaise(leg.highPaise)}</span>
-                            <span>Break &lt; {fmtPaise(leg.breakTriggerPaise)}{distBreak !== null ? ` (${distBreak > 0 ? `₹${distBreak.toFixed(2)} above` : "broken"})` : ""}</span>
-                            <span>Exit ≥ {fmtPaise(leg.recoveryPaise)}{distRec !== null ? ` (${distRec > 0 ? `₹${distRec.toFixed(2)} below` : "recovered"})` : ""}</span>
+                            <div className="live-level-cell">
+                              <span>Low</span>
+                              <b>{fmtPaise(leg.lowPaise)}</b>
+                            </div>
+                            <div className="live-level-cell">
+                              <span>High</span>
+                              <b>{fmtPaise(leg.highPaise)}</b>
+                            </div>
+                            <div className={`live-level-cell${distBreak !== null && distBreak <= 0 ? " is-broken" : ""}`}>
+                              <span>Break &lt; {fmtPaise(leg.breakTriggerPaise)}</span>
+                              <b>{distBreak === null ? "—" : distBreak > 0 ? `₹${distBreak.toFixed(2)} above` : "Broken"}</b>
+                            </div>
+                            <div className={`live-level-cell${distRec !== null && distRec <= 0 ? " is-ok" : " is-below"}`}>
+                              <span>Exit ≥ {fmtPaise(leg.recoveryPaise)}</span>
+                              <b>{distRec === null ? "—" : distRec > 0 ? `₹${distRec.toFixed(2)} below` : "Recovered"}</b>
+                            </div>
                           </div>
                         </div>
                       );
