@@ -1078,9 +1078,24 @@ function Metric({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function App() {
-  const [page, setPage] = useState(
-    () => localStorage.getItem("tg-active-page") || "backtest",
+  const [page, setPage] = useState(() => {
+    const saved = localStorage.getItem("tg-active-page") || "nifty";
+    return saved === "backtest" ? "nifty" : saved;
+  });
+  const [niftyTab, setNiftyTab] = useState<"live" | "backtest">(
+    () => (localStorage.getItem("tg-nifty-v1-tab") === "backtest" ? "backtest" : "live"),
   );
+  const [goldmTab, setGoldmTab] = useState<"live" | "backtest">(
+    () => (localStorage.getItem("tg-goldm-tab") === "backtest" ? "backtest" : "live"),
+  );
+  const setNiftyTabSaved = (next: "live" | "backtest") => {
+    setNiftyTab(next);
+    localStorage.setItem("tg-nifty-v1-tab", next);
+  };
+  const setGoldmTabSaved = (next: "live" | "backtest") => {
+    setGoldmTab(next);
+    localStorage.setItem("tg-goldm-tab", next);
+  };
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState("");
   const [goldmToast, setGoldmToast] = useState<any>(null);
@@ -1140,20 +1155,11 @@ function App() {
         </div>
         <nav>
           <NavButton
-            id="backtest"
-            active={page}
-            onClick={navigatePage}
-            icon={<ChartNoAxesCombined size={17} />}
-            label="Backtesting"
-          />
-          <NavButton id="nifty-v2" active={page} onClick={navigatePage}
-            icon={<ChartNoAxesCombined size={17} />} label="Nifty V2 Backtest" />
-          <NavButton
             id="nifty"
             active={page}
             onClick={navigatePage}
             icon={<Activity size={17} />}
-            label="Nifty Live Monitor"
+            label="Nifty V1"
           />
           <NavButton
             id="scalper"
@@ -1162,12 +1168,14 @@ function App() {
             icon={<ShieldCheck size={17} />}
             label="Nifty Scalper"
           />
+          <NavButton id="nifty-v2" active={page} onClick={navigatePage}
+            icon={<ChartNoAxesCombined size={17} />} label="Nifty V2 Backtest" />
           <NavButton
             id="goldm"
             active={page}
             onClick={navigatePage}
             icon={<CircleDollarSign size={17} />}
-            label="GoldM Live Monitor"
+            label="GoldM"
           />
           <NavButton
             id="journal"
@@ -1220,11 +1228,10 @@ function App() {
             <h1>
               {
                 {
-                  backtest: "Backtesting",
                   "nifty-v2": "Nifty V2 Backtest",
-                  nifty: "Nifty Live Monitor",
+                  nifty: "Nifty V1",
                   scalper: "Nifty Live Scalper",
-                  goldm: "GoldM Live Monitor",
+                  goldm: "GoldM",
                   journal: "Trading Journal",
                   settings: "Strategy Settings",
                 }[page]
@@ -1250,21 +1257,78 @@ function App() {
             <NiftyScalper {...{ request, csrfHeaders, todayIST, strikeWindow, strikeLabel }} />
           </React.Suspense>
         )}
-        {page === "backtest" && (
-          <div className="backtest-layout">
-            <MarketBacktest market="NIFTY" />
-            <MarketBacktest market="GOLDM" />
+        {page === "nifty" && (
+          <div className="workspace-tab-shell">
+            <div className="workspace-tabs-bar">
+              <div className="workspace-tabs" role="tablist" aria-label="Nifty V1 mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={niftyTab === "live"}
+                  className={niftyTab === "live" ? "active" : ""}
+                  onClick={() => setNiftyTabSaved("live")}
+                >
+                  Live Monitor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={niftyTab === "backtest"}
+                  className={niftyTab === "backtest" ? "active" : ""}
+                  onClick={() => setNiftyTabSaved("backtest")}
+                >
+                  Backtest
+                </button>
+              </div>
+              <span className="workspace-tabs-hint">
+                {niftyTab === "live" ? "V1 live orders & trailing cockpit" : "Historical V1 replay & metrics"}
+              </span>
+            </div>
+            <div className={niftyTab === "live" ? "goldm-monitor-visible" : "goldm-monitor-hidden"}>
+              <ReadOnlyMonitor
+                market="NIFTY"
+                configured={health?.marketData?.configured}
+              />
+            </div>
+            {niftyTab === "backtest" && (
+              <div className="single-backtest-wrap">
+                <MarketBacktest market="NIFTY" />
+              </div>
+            )}
           </div>
         )}
-        {page === "nifty" && (
-          <ReadOnlyMonitor
-            market="NIFTY"
-            configured={health?.marketData?.configured}
-          />
+        {page === "goldm" && (
+          <div className="workspace-tabs-bar">
+            <div className="workspace-tabs" role="tablist" aria-label="GoldM mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={goldmTab === "live"}
+                className={goldmTab === "live" ? "active" : ""}
+                onClick={() => setGoldmTabSaved("live")}
+              >
+                Live Monitor
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={goldmTab === "backtest"}
+                className={goldmTab === "backtest" ? "active" : ""}
+                onClick={() => setGoldmTabSaved("backtest")}
+              >
+                Backtest
+              </button>
+            </div>
+            <span className="workspace-tabs-hint">
+              {goldmTab === "live" ? "Signal-only live monitor (manual SAHI orders)" : "Historical GoldM replay & metrics"}
+            </span>
+          </div>
         )}
         <div
           className={
-            page === "goldm" ? "goldm-monitor-visible" : "goldm-monitor-hidden"
+            page === "goldm" && goldmTab === "live"
+              ? "goldm-monitor-visible"
+              : "goldm-monitor-hidden"
           }
         >
           <ReadOnlyMonitor
@@ -1273,6 +1337,11 @@ function App() {
             onGoldmUpdate={setGoldmToast}
           />
         </div>
+        {page === "goldm" && goldmTab === "backtest" && (
+          <div className="single-backtest-wrap">
+            <MarketBacktest market="GOLDM" />
+          </div>
+        )}
         {page === "settings" && <SettingsPage health={health} />}
         {page === "journal" && <JournalPage />}
       </main>

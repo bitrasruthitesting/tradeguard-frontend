@@ -299,3 +299,15 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 .live-kpi-cell.is-pnl.is-loss>span{color:#f09c9c}
 .live-kpi-cell.is-pnl.is-loss>b{color:#ff7878}
 .live-kpi-cell.is-pnl.is-loss>small{color:#e69b9b}
+
+/* === Unified Page Mode Tabs (Nifty V1 & GoldM matching Nifty Scalper) === */
+.workspace-tab-shell{display:grid;gap:12px;width:100%}
+.workspace-tabs-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 13px;margin:0 0 12px;border:1px solid #24404b;border-radius:10px;background:linear-gradient(120deg,#0c1f29,#091720)}
+.workspace-tab-shell>.workspace-tabs-bar{margin:0}
+.workspace-tabs{display:inline-flex;padding:3px;border:1px solid #263f4a;border-radius:8px;background:#08141c;gap:3px}
+.workspace-tabs button{border:0;border-radius:6px;padding:7px 15px;background:transparent;color:#93aab4;font:600 11.5px Manrope,sans-serif;cursor:pointer;transition:background .15s,color .15s}
+.workspace-tabs button:hover{color:#d8ebe7}
+.workspace-tabs button.active{background:#143a31;color:#8af2ca}
+.workspace-tabs-hint{font:500 10px 'DM Mono',monospace;color:#829ea9}
+.single-backtest-wrap{width:100%}
+.single-backtest-wrap>.backtest-panel{max-width:none;width:100%}
