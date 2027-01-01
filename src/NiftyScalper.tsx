@@ -125,6 +125,7 @@ export default function NiftyScalper({
   const [btResult, setBtResult] = useState<any>(null);
   const [btBusy, setBtBusy] = useState(false);
   const [lookbackDays, setLookbackDays] = useState(5);
+  const [selectedMonth, setSelectedMonth] = useState(() => todayIST().slice(0, 7));
   const [rangeFromDate, setRangeFromDate] = useState(() => {
     const d = new Date(`${todayIST()}T12:00:00+05:30`);
     d.setUTCDate(d.getUTCDate() - 6);
@@ -132,6 +133,16 @@ export default function NiftyScalper({
   });
   const [rangeToDate, setRangeToDate] = useState(todayIST());
   const [expResult, setExpResult] = useState<any>(null);
+
+  const monthToRange = (ym: string) => {
+    const [y, m] = String(ym || "").split("-").map(Number);
+    if (!y || !m) return null;
+    const from = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`;
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const rawTo = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+    const today = todayIST();
+    return { from, to: rawTo > today ? today : rawTo };
+  };
   const [expBusy, setExpBusy] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string>("");
   const [savedReports, setSavedReports] = useState<any[]>([]);
@@ -458,9 +469,13 @@ export default function NiftyScalper({
   };
 
   const runExpiryBacktest = async (forceRefresh = false) => {
+    const useMonth = lookbackDays === -1;
     const useCustom = lookbackDays === 0;
-    if (useCustom && (!rangeFromDate || !rangeToDate || rangeFromDate > rangeToDate)) {
-      setErr("Choose a valid From and To date range (From ≤ To).");
+    const mRange = useMonth ? monthToRange(selectedMonth) : null;
+    const effFrom = useMonth ? mRange?.from || "" : useCustom ? rangeFromDate : "";
+    const effTo = useMonth ? mRange?.to || "" : useCustom ? rangeToDate : "";
+    if ((useCustom || useMonth) && (!effFrom || !effTo || effFrom > effTo)) {
+      setErr(useMonth ? "Pick a valid month (not in the future)." : "Choose a valid From and To date range (From ≤ To).");
       return;
     }
     setExpBusy(true);
@@ -473,9 +488,9 @@ export default function NiftyScalper({
         headers: csrfHeaders(),
         body: JSON.stringify({
           expiry: expiry || null,
-          days: useCustom ? undefined : lookbackDays,
-          fromDate: useCustom ? rangeFromDate : null,
-          toDate: useCustom ? rangeToDate : null,
+          days: useCustom || useMonth ? undefined : lookbackDays,
+          fromDate: useCustom || useMonth ? effFrom : null,
+          toDate: useCustom || useMonth ? effTo : null,
           config: cfg,
           forceRefresh,
         }),
@@ -595,9 +610,21 @@ export default function NiftyScalper({
                   <option value={3}>Last 3 weekdays</option>
                   <option value={5}>Last 5 weekdays</option>
                   <option value={7}>Last 7 weekdays</option>
+                  <option value={-1}>Full month (picker)</option>
                   <option value={0}>Custom date range</option>
                 </select>
               </label>
+              {lookbackDays === -1 && (
+                <label>
+                  Month (IST)
+                  <input
+                    type="month"
+                    value={selectedMonth}
+                    max={todayIST().slice(0, 7)}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                  />
+                </label>
+              )}
               {lookbackDays === 0 && (
                 <>
                   <label>
@@ -743,7 +770,13 @@ export default function NiftyScalper({
         ) : tab === "expiry" ? (
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Runs the exact scalper rules across {lookbackDays === 0 ? `${fmtDateFull(rangeFromDate)} – ${fmtDateFull(rangeToDate)}` : `the last ${lookbackDays} weekdays`} of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (up to 20 weekdays; skips holidays / days with no candles).
+              Runs the exact scalper rules across{" "}
+              {lookbackDays === -1
+                ? `full month ${selectedMonth}`
+                : lookbackDays === 0
+                  ? `${fmtDateFull(rangeFromDate)} – ${fmtDateFull(rangeToDate)}`
+                  : `the last ${lookbackDays} weekdays`}{" "}
+              of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (up to 35 weekdays / full month; skips holidays &amp; empty days).
             </small>
             <button type="button" className="scalper-btn-arm" disabled={expBusy || !expiry} onClick={() => runExpiryBacktest(false)}>
               {expBusy ? "Running all days…" : "Run Expiry Multi-Day Backtest"}
