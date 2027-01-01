@@ -2872,6 +2872,7 @@ function SettingsPage({ health }: { health: any }) {
     v1ProfitFloorPerLotInr: 2000,
     v1ProfitFloorPct: 0.5,
     v1MaxConsecutiveLosses: 3,
+    v1MaxTradesPerDay: 5,
     scalperMaxLossPerLotInr: 1200,
     scalperProfitFloorPerLotInr: 1500,
     scalperProfitFloorPct: 0.5,
@@ -2957,6 +2958,10 @@ function SettingsPage({ health }: { health: any }) {
           <label>
             V1 Max Consec Losses (0=off)
             <input type="number" min={0} max={20} step={1} value={risk.v1MaxConsecutiveLosses} onChange={(e) => setNum("v1MaxConsecutiveLosses", e.target.value)} />
+          </label>
+          <label>
+            V1 Max Trades / Day (0=off)
+            <input type="number" min={0} max={50} step={1} value={risk.v1MaxTradesPerDay} onChange={(e) => setNum("v1MaxTradesPerDay", e.target.value)} />
           </label>
         </div>
         {riskMsg && <p className="status-note" style={{ maxWidth: 760 }}>{riskMsg}</p>}
