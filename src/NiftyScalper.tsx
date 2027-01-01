@@ -109,7 +109,20 @@ export default function NiftyScalper({
   strikeWindow,
   strikeLabel,
 }: Props) {
-  const [tab, setTab] = useState<"live" | "backtest" | "expiry" | "s1">("live");
+  const [tab, setTab] = useState<"live" | "backtest" | "expiry" | "s1" | "lab">("live");
+  const [labCfg, setLabCfg] = useState({
+    lots: 1,
+    stopLossPts: 7,
+    breakevenPts: 8,
+    targetPts: 0,
+    maxTradesPerDay: 4,
+    s1TargetPts: 15,
+    s1MinSlPts: 15,
+    roundTripChargesPerTradeInr: 0,
+  });
+  const [labResult, setLabResult] = useState<any>(null);
+  const [labBusy, setLabBusy] = useState(false);
+  const [expandedStrat, setExpandedStrat] = useState<string>("");
   const [s1Cfg, setS1Cfg] = useState({
     lots: 1,
     targetPts: 15,
@@ -182,7 +195,7 @@ export default function NiftyScalper({
       .catch(() => {});
   }, []);
 
-  const loadSavedReports = async (kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1") => {
+  const loadSavedReports = async (kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" | "SCALPER_LAB") => {
     try {
       const data = await request(`/api/reports?kind=${kind}&limit=20`);
       setSavedReports(data.reports || []);
@@ -191,7 +204,7 @@ export default function NiftyScalper({
     }
   };
 
-  const openSavedReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1") => {
+  const openSavedReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" | "SCALPER_LAB") => {
     setErr("");
     try {
       const data = await request(`/api/reports/${encodeURIComponent(id)}`);
@@ -202,6 +215,9 @@ export default function NiftyScalper({
       } else if (kind === "SCALPER_S1") {
         setS1Result(payload);
         setExpandedDay("");
+      } else if (kind === "SCALPER_LAB") {
+        setLabResult(payload);
+        setExpandedStrat("");
       } else {
         setBtResult(payload);
       }
@@ -215,6 +231,7 @@ export default function NiftyScalper({
     if (tab === "backtest") void loadSavedReports("SCALPER");
     else if (tab === "expiry") void loadSavedReports("SCALPER_EXPIRY");
     else if (tab === "s1") void loadSavedReports("SCALPER_S1");
+    else if (tab === "lab") void loadSavedReports("SCALPER_LAB");
   }, [tab]);
 
   const toggleReportSelect = (id: string) => {
@@ -223,7 +240,7 @@ export default function NiftyScalper({
     );
   };
 
-  const deleteOneReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1") => {
+  const deleteOneReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" | "SCALPER_LAB") => {
     if (!window.confirm("Delete this saved report from MongoDB?")) return;
     setReportsBusy(true);
     setErr("");
@@ -235,6 +252,7 @@ export default function NiftyScalper({
       setSelectedReportIds((prev) => prev.filter((x) => x !== id));
       if (kind === "SCALPER_EXPIRY" && expResult?.reportId === id) setExpResult(null);
       if (kind === "SCALPER_S1" && s1Result?.reportId === id) setS1Result(null);
+      if (kind === "SCALPER_LAB" && labResult?.reportId === id) setLabResult(null);
       if (kind === "SCALPER" && btResult?.reportId === id) setBtResult(null);
       await loadSavedReports(kind);
     } catch (e: any) {
@@ -245,7 +263,7 @@ export default function NiftyScalper({
   };
 
   const bulkDeleteReports = async (
-    kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1",
+    kind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" | "SCALPER_LAB",
     clearAll = false,
     explicitIds: string[] | null = null,
     groupLabel = "",
@@ -256,7 +274,9 @@ export default function NiftyScalper({
         ? "Expiry Multi-Day"
         : kind === "SCALPER_S1"
           ? "Strategy 1"
-          : "Scalper Backtest";
+          : kind === "SCALPER_LAB"
+            ? "All 10 Lab"
+            : "Scalper Backtest";
     const confirmMsg = clearAll
       ? `Delete ALL saved ${label} reports from MongoDB? This cannot be undone.`
       : groupLabel
@@ -275,6 +295,7 @@ export default function NiftyScalper({
       if (clearAll) {
         if (kind === "SCALPER_EXPIRY") setExpResult(null);
         else if (kind === "SCALPER_S1") setS1Result(null);
+        else if (kind === "SCALPER_LAB") setLabResult(null);
         else setBtResult(null);
       } else {
         if (kind === "SCALPER_EXPIRY" && expResult?.reportId && targetIds.includes(expResult.reportId)) {
@@ -282,6 +303,9 @@ export default function NiftyScalper({
         }
         if (kind === "SCALPER_S1" && s1Result?.reportId && targetIds.includes(s1Result.reportId)) {
           setS1Result(null);
+        }
+        if (kind === "SCALPER_LAB" && labResult?.reportId && targetIds.includes(labResult.reportId)) {
+          setLabResult(null);
         }
         if (kind === "SCALPER" && btResult?.reportId && targetIds.includes(btResult.reportId)) {
           setBtResult(null);
@@ -565,6 +589,42 @@ export default function NiftyScalper({
     }
   };
 
+  const runStrategyLab = async (forceRefresh = false) => {
+    const useMonth = lookbackDays === -1;
+    const useCustom = lookbackDays === 0;
+    const mRange = useMonth ? monthToRange(selectedMonth) : null;
+    const effFrom = useMonth ? mRange?.from || "" : useCustom ? rangeFromDate : "";
+    const effTo = useMonth ? mRange?.to || "" : useCustom ? rangeToDate : "";
+    if ((useCustom || useMonth) && (!effFrom || !effTo || effFrom > effTo)) {
+      setErr(useMonth ? "Pick a valid month (not in the future)." : "Choose a valid From and To date range (From ≤ To).");
+      return;
+    }
+    setLabBusy(true);
+    setErr("");
+    if (forceRefresh) setLabResult(null);
+    setExpandedStrat("");
+    try {
+      const res = await request("/api/scalper/backtest-lab", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({
+          expiry: expiry || null,
+          days: useCustom || useMonth ? undefined : lookbackDays,
+          fromDate: useCustom || useMonth ? effFrom : null,
+          toDate: useCustom || useMonth ? effTo : null,
+          config: labCfg,
+          forceRefresh,
+        }),
+      });
+      setLabResult(res);
+      void loadSavedReports("SCALPER_LAB");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setLabBusy(false);
+    }
+  };
+
   const pos = liveStatus?.position;
   const dayNet = Number(liveStatus?.dayNetPnlInr || 0);
   const runNet = Number(pos?.runningPnl?.netPnlInr || 0);
@@ -615,6 +675,9 @@ export default function NiftyScalper({
           <button type="button" className={tab === "s1" ? "active" : ""} onClick={() => setTab("s1")}>
             Strategy 1 (15m All-Touch)
           </button>
+          <button type="button" className={tab === "lab" ? "active" : ""} onClick={() => setTab("lab")}>
+            All 10 Lab
+          </button>
         </div>
         <div className="scalper-actions">
           <span className={`scalper-live-tag${activePhase === "IN_SCALP" ? " is-in-scalp" : liveStatus?.armed ? " is-armed" : ""}`}>
@@ -642,7 +705,86 @@ export default function NiftyScalper({
       {err && <div className="scalper-err">{err}</div>}
       {liveStatus?.lastError && tab === "live" && <div className="scalper-err">{liveStatus.lastError}</div>}
 
-      {tab === "s1" ? (
+      {tab === "lab" ? (
+        <div className="scalper-card">
+          <div className="scalper-card-head">
+            <h3>All-10 NIFTY Scalping Strategy Lab (Side-by-Side Leaderboard)</h3>
+            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 10 strategies fairly by Net P&amp;L</small>
+          </div>
+          <div className="scalper-form-grid">
+            <label>
+              Past trading days
+              <select value={lookbackDays} onChange={(e) => setLookbackDays(Number(e.target.value))}>
+                <option value={3}>Last 3 weekdays</option>
+                <option value={5}>Last 5 weekdays</option>
+                <option value={7}>Last 7 weekdays</option>
+                <option value={-1}>Full month (picker)</option>
+                <option value={0}>Custom date range</option>
+              </select>
+            </label>
+            {lookbackDays === -1 && (
+              <label>
+                Month (IST)
+                <input type="month" value={selectedMonth} max={todayIST().slice(0, 7)} onChange={(e) => setSelectedMonth(e.target.value)} />
+              </label>
+            )}
+            {lookbackDays === 0 && (
+              <>
+                <label>
+                  From date (IST)
+                  <input type="date" value={rangeFromDate} max={rangeToDate || todayIST()} onChange={(e) => setRangeFromDate(e.target.value)} />
+                </label>
+                <label>
+                  To date (IST)
+                  <input type="date" value={rangeToDate} min={rangeFromDate} max={todayIST()} onChange={(e) => setRangeToDate(e.target.value)} />
+                </label>
+              </>
+            )}
+            <label>
+              Expiry
+              <select value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+                {(catalog?.expiries || []).map((ex: string) => <option key={ex} value={ex}>{ex}</option>)}
+              </select>
+            </label>
+            <label>
+              Lots (65 qty/lot)
+              <input type="number" min={1} max={50} value={labCfg.lots} onChange={(e) => setLabCfg((p) => ({ ...p, lots: Math.max(1, Number(e.target.value) || 1) }))} />
+            </label>
+            <label>
+              Option SL (pts)
+              <input type="number" min={3} max={30} step={0.5} value={labCfg.stopLossPts} onChange={(e) => setLabCfg((p) => ({ ...p, stopLossPts: Math.max(3, Number(e.target.value) || 7) }))} />
+            </label>
+            <label>
+              Breakeven at (pts)
+              <input type="number" min={2} max={30} step={0.5} value={labCfg.breakevenPts} onChange={(e) => setLabCfg((p) => ({ ...p, breakevenPts: Math.max(2, Number(e.target.value) || 8) }))} />
+            </label>
+            <label>
+              Target (pts, 0=trail)
+              <input type="number" min={0} max={100} step={1} value={labCfg.targetPts} onChange={(e) => setLabCfg((p) => ({ ...p, targetPts: Math.max(0, Number(e.target.value) || 0) }))} />
+            </label>
+            <label>
+              Max Trades / Day
+              <input type="number" min={1} max={15} value={labCfg.maxTradesPerDay} onChange={(e) => setLabCfg((p) => ({ ...p, maxTradesPerDay: Math.max(1, Math.min(15, Number(e.target.value) || 4)) }))} />
+            </label>
+            <label>
+              S1 Opt Target (10–20)
+              <input type="number" min={10} max={20} value={labCfg.s1TargetPts} onChange={(e) => setLabCfg((p) => ({ ...p, s1TargetPts: Math.max(10, Math.min(20, Number(e.target.value) || 15)) }))} />
+            </label>
+            <label>
+              Charges / Trade ₹ (0=auto ₹{autoChargesForLots(labCfg.lots)})
+              <input type="number" min={0} step={10} value={labCfg.roundTripChargesPerTradeInr} onChange={(e) => setLabCfg((p) => ({ ...p, roundTripChargesPerTradeInr: Math.max(0, Number(e.target.value) || 0) }))} />
+            </label>
+          </div>
+          <div className="scalper-arm-row">
+            <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
+              Runs ORB, VWAP Pullback, PDH/PDL Sweep, Strategy 1 (15m All-Touch), EMA 9/21/50, Opening Mean-Rev, Round-100, Narrow CPR/IB, Gamma Spike &amp; Failed Breakout Trap on the exact same data. Click any row below to inspect its trades.
+            </small>
+            <button type="button" className="scalper-btn-arm" disabled={labBusy || !expiry} onClick={() => runStrategyLab(false)}>
+              {labBusy ? "Running all 10 strategies…" : "Run All 10 Backtests"}
+            </button>
+          </div>
+        </div>
+      ) : tab === "s1" ? (
         <div className="scalper-card">
           <div className="scalper-card-head">
             <h3>Strategy 1 Backtest · 15m All-Touch (09:15–10:00 AM IST)</h3>
@@ -1464,16 +1606,122 @@ export default function NiftyScalper({
         </div>
       )}
 
-      {(tab === "backtest" || tab === "expiry" || tab === "s1") && savedReports.length > 0 && (() => {
-        const currentKind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" =
-          tab === "expiry" ? "SCALPER_EXPIRY" : tab === "s1" ? "SCALPER_S1" : "SCALPER";
+      {tab === "lab" && labResult && (
+        <div className="scalper-card">
+          <div className="scalper-card-head">
+            <h3>
+              All-10 Leaderboard · {labResult.expiry}
+              {labResult.fromDate && labResult.toDate ? ` · ${fmtDateShort(labResult.fromDate)} – ${fmtDateShort(labResult.toDate)}` : ""}
+            </h3>
+            <div className="scalper-actions">
+              <small>
+                {labResult.cached ? `Loaded from DB${labResult.savedAt ? ` · ${fmtTime(new Date(labResult.savedAt).getTime())}` : ""}` : "Saved to DB"} · {labResult.daysCount} day(s)
+              </small>
+              <button type="button" className="scalper-btn-secondary" disabled={labBusy} onClick={() => runStrategyLab(true)}>
+                Re-run fresh
+              </button>
+            </div>
+          </div>
+
+          {labResult.winner && (
+            <div className="scalper-notice">
+              <b>#1 Leader: {labResult.winner.name}</b> — Net{" "}
+              <span className={labResult.winner.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>
+                {signedMoney(labResult.winner.netPnlInr)}
+              </span>{" "}
+              · Win {labResult.winner.winRatePct}% · {labResult.winner.totalTrades} trade(s) · PF {labResult.winner.profitFactor}
+              {labResult.winner.lowSampleWarning ? " (⚠️ < 5 trades — test a wider range before picking!)" : ""}
+            </div>
+          )}
+
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th><th>Strategy</th><th>Style</th><th>TF · Window</th><th>Trades</th><th>Win %</th><th>G/R Days</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(labResult.leaderboard || []).map((row: any) => {
+                  const s = row.summary;
+                  const isOpen = expandedStrat === row.id;
+                  return (
+                    <React.Fragment key={row.id}>
+                      <tr
+                        className={`scalper-clickable-row${row.rank === 1 ? " is-row-active" : ""}`}
+                        onClick={() => setExpandedStrat(isOpen ? "" : row.id)}
+                      >
+                        <td><b>{row.rank === 1 ? "🥇 1" : row.rank}</b></td>
+                        <td><b>{row.name}</b></td>
+                        <td><span className="scalper-tag">{row.style}</span></td>
+                        <td style={{ color: "#8ba6b1" }}>{row.tf} · {row.window}</td>
+                        <td>{s.totalTrades} ({s.totalWins}W/{s.totalLosses}L)</td>
+                        <td>{s.winRatePct}%</td>
+                        <td>{s.greenDays}W / {s.redDays}L</td>
+                        <td>{signedMoney(s.totalGrossPnlInr)}</td>
+                        <td>{money(s.totalChargesInr)}</td>
+                        <td className={s.totalNetPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}><b>{signedMoney(s.totalNetPnlInr)}</b></td>
+                        <td>{s.profitFactor}</td>
+                        <td>{money(s.maxDrawdownInr)}</td>
+                        <td style={{ color: "#7ef0be", fontSize: "9.5px" }}>{isOpen ? "Hide" : "Trades"}</td>
+                      </tr>
+                      {isOpen && (
+                        <tr>
+                          <td colSpan={13} style={{ background: "#071219", padding: "10px" }}>
+                            {row.days?.some((d: any) => d.trades?.length) ? (
+                              <table>
+                                <thead>
+                                  <tr><th>Date</th><th>Strike</th><th>Time</th><th>Side</th><th>Entry</th><th>Exit</th><th>Pts</th><th>Net ₹</th><th>Setup / Exit</th></tr>
+                                </thead>
+                                <tbody>
+                                  {row.days.flatMap((d: any) =>
+                                    (d.trades || []).map((t: any) => (
+                                      <tr key={`${row.id}-${d.date}-${t.index}`}>
+                                        <td>{fmtDateShort(d.date)}</td>
+                                        <td>{d.selectedStrike}</td>
+                                        <td>{fmtTime(t.entryTime)}</td>
+                                        <td><b>{t.side}</b></td>
+                                        <td>₹{t.entryPrice ?? t.entryOptPrice}</td>
+                                        <td>₹{t.exitPrice ?? t.exitOptPrice}</td>
+                                        <td>{t.optionPts > 0 ? `+${t.optionPts}` : t.optionPts}</td>
+                                        <td className={t.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(t.netPnlInr)}</td>
+                                        <td style={{ color: "#8ba6b1" }}>{t.note || t.slRule || ""} · {t.exitReason}</td>
+                                      </tr>
+                                    )),
+                                  )}
+                                </tbody>
+                              </table>
+                            ) : (
+                              <span style={{ color: "#78919b" }}>No qualifying signals for {row.name} in this date range.</span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {labResult.skippedDates?.length > 0 && (
+            <small style={{ color: "#809aa5", fontFamily: "'DM Mono', monospace" }}>
+              Skipped: {labResult.skippedDates.map((s: any) => `${s.date} (${s.reason})`).join(" · ")}
+            </small>
+          )}
+        </div>
+      )}
+
+      {(tab === "backtest" || tab === "expiry" || tab === "s1" || tab === "lab") && savedReports.length > 0 && (() => {
+        const currentKind: "SCALPER" | "SCALPER_EXPIRY" | "SCALPER_S1" | "SCALPER_LAB" =
+          tab === "expiry" ? "SCALPER_EXPIRY" : tab === "s1" ? "SCALPER_S1" : tab === "lab" ? "SCALPER_LAB" : "SCALPER";
         const allSelected = savedReports.length > 0 && selectedReportIds.length === savedReports.length;
         const isExpiry = tab === "expiry";
         const isS1 = tab === "s1";
+        const isLab = tab === "lab";
 
         const parseMeta = (r: any) => {
           const c = r.params?.config || {};
-          const tf = isS1 ? "15m" : c.candleSize || (String(r.label || "").includes("1m") ? "1m" : "5m");
+          const tf = isS1 ? "15m" : isLab ? "Lab" : c.candleSize || (String(r.label || "").includes("1m") ? "1m" : "5m");
           const lots = c.lots || (String(r.label || "").match(/(\d+)L/)?.[1] ?? "—");
           const expiryStr = r.params?.expiry || (String(r.label || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.keyDate);
           const fromStr = r.params?.fromDate || "";
@@ -1482,17 +1730,17 @@ export default function NiftyScalper({
           const strikeStr = r.params?.strike || (String(r.label || "").match(/\b(2\d{4})\b/)?.[1] ?? "—");
           const ml = Number(c.maxDailyLossInr || 0);
           const streak = c.maxConsecutiveLosses != null ? Number(c.maxConsecutiveLosses) : null;
-          const rollover = isS1 ? `T+${c.targetPts ?? 15}` : c.enableRollover === false ? "OFF" : c.enableRollover === true ? `RO:${c.maxRolloversPerDay ?? 2}` : "—";
-          const mode = isS1 ? `SL≥${c.minSlPts ?? 15}` : c.autoTune === true ? "Auto" : c.autoTune === false ? "Manual" : "—";
-          const groupKey = isExpiry || isS1
+          const rollover = isS1 ? `T+${c.targetPts ?? 15}` : isLab ? `SL ${c.stopLossPts ?? 7}` : c.enableRollover === false ? "OFF" : c.enableRollover === true ? `RO:${c.maxRolloversPerDay ?? 2}` : "—";
+          const mode = isS1 ? `SL≥${c.minSlPts ?? 15}` : isLab ? `${c.maxTradesPerDay ?? 4}T` : c.autoTune === true ? "Auto" : c.autoTune === false ? "Manual" : "—";
+          const groupKey = isExpiry || isS1 || isLab
             ? fromStr && toStr
               ? `${expiryStr}__${tf}__${fromStr}_${toStr}`
               : `${expiryStr}__${tf}__${daysStr || "3"}`
             : `${r.keyDate || expiryStr}__${tf}`;
-          const groupTitle = isExpiry || isS1
+          const groupTitle = isExpiry || isS1 || isLab
             ? fromStr && toStr
-              ? `${isS1 ? "S1 " : ""}Expiry ${fmtDateFull(expiryStr)} · ${tf} · ${fmtDateShort(fromStr)} – ${fmtDateShort(toStr)}`
-              : `${isS1 ? "S1 " : ""}Expiry ${fmtDateFull(expiryStr)} · ${tf} · Last ${daysStr || "3"}d`
+              ? `${isLab ? "Lab " : isS1 ? "S1 " : ""}Expiry ${fmtDateFull(expiryStr)} · ${fmtDateShort(fromStr)} – ${fmtDateShort(toStr)}`
+              : `${isLab ? "Lab " : isS1 ? "S1 " : ""}Expiry ${fmtDateFull(expiryStr)} · Last ${daysStr || "3"}d`
             : `${fmtDateFull(r.keyDate || expiryStr)} · ${tf}`;
           return { tf, lots, strikeStr, ml, streak, rollover, mode, groupKey, groupTitle };
         };
@@ -1510,7 +1758,7 @@ export default function NiftyScalper({
         return (
           <div className="scalper-card scalper-saved-strip">
             <div className="scalper-card-head">
-              <h3>Saved DB Reports ({isS1 ? "Strategy 1 · 15m" : isExpiry ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
+              <h3>Saved DB Reports ({isLab ? "All 10 Lab" : isS1 ? "Strategy 1 · 15m" : isExpiry ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
               <div className="scalper-actions">
                 <small>{savedReports.length} saved · {groups.length} group(s) · 0 API calls</small>
                 <button
@@ -1583,12 +1831,12 @@ export default function NiftyScalper({
                         <thead>
                           <tr>
                             <th style={{ width: 28 }}></th>
-                            {!isExpiry && !isS1 && <th>Strike</th>}
+                            {!isExpiry && !isS1 && !isLab && <th>Strike</th>}
                             <th>Lots</th>
                             <th>Max Loss</th>
                             <th>Streak</th>
-                            <th>{isS1 ? "Target" : "Rollover"}</th>
-                            <th>{isS1 ? "Min SL" : "Mode"}</th>
+                            <th>{isS1 ? "Target" : isLab ? "Opt SL" : "Rollover"}</th>
+                            <th>{isS1 ? "Min SL" : isLab ? "Cap" : "Mode"}</th>
                             <th>Trades</th>
                             <th>Net P&amp;L</th>
                             <th>Saved At</th>
@@ -1602,7 +1850,7 @@ export default function NiftyScalper({
                             const tradesCount = r.metrics?.totalTrades ?? r.metrics?.trades ?? "—";
                             const checked = selectedReportIds.includes(r.id);
                             const activeLoaded =
-                              (isS1 ? s1Result?.reportId : isExpiry ? expResult?.reportId : btResult?.reportId) === r.id;
+                              (isLab ? labResult?.reportId : isS1 ? s1Result?.reportId : isExpiry ? expResult?.reportId : btResult?.reportId) === r.id;
                             return (
                               <tr
                                 key={r.id}
@@ -1618,7 +1866,7 @@ export default function NiftyScalper({
                                     onChange={() => toggleReportSelect(r.id)}
                                   />
                                 </td>
-                                {!isExpiry && !isS1 && <td><b>{meta.strikeStr}</b></td>}
+                                {!isExpiry && !isS1 && !isLab && <td><b>{meta.strikeStr}</b></td>}
                                 <td>{meta.lots}L</td>
                                 <td>{meta.ml > 0 ? money(meta.ml) : "—"}</td>
                                 <td>{meta.streak === null ? "—" : meta.streak === 0 ? "OFF" : `${meta.streak}L`}</td>
