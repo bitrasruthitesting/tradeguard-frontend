@@ -125,6 +125,12 @@ export default function NiftyScalper({
   const [btResult, setBtResult] = useState<any>(null);
   const [btBusy, setBtBusy] = useState(false);
   const [lookbackDays, setLookbackDays] = useState(5);
+  const [rangeFromDate, setRangeFromDate] = useState(() => {
+    const d = new Date(`${todayIST()}T12:00:00+05:30`);
+    d.setUTCDate(d.getUTCDate() - 6);
+    return d.toISOString().slice(0, 10);
+  });
+  const [rangeToDate, setRangeToDate] = useState(todayIST());
   const [expResult, setExpResult] = useState<any>(null);
   const [expBusy, setExpBusy] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string>("");
@@ -452,6 +458,11 @@ export default function NiftyScalper({
   };
 
   const runExpiryBacktest = async (forceRefresh = false) => {
+    const useCustom = lookbackDays === 0;
+    if (useCustom && (!rangeFromDate || !rangeToDate || rangeFromDate > rangeToDate)) {
+      setErr("Choose a valid From and To date range (From ≤ To).");
+      return;
+    }
     setExpBusy(true);
     setErr("");
     if (forceRefresh) setExpResult(null);
@@ -460,7 +471,14 @@ export default function NiftyScalper({
       const res = await request("/api/scalper/backtest-expiry", {
         method: "POST",
         headers: csrfHeaders(),
-        body: JSON.stringify({ expiry: expiry || null, days: lookbackDays, config: cfg, forceRefresh }),
+        body: JSON.stringify({
+          expiry: expiry || null,
+          days: useCustom ? undefined : lookbackDays,
+          fromDate: useCustom ? rangeFromDate : null,
+          toDate: useCustom ? rangeToDate : null,
+          config: cfg,
+          forceRefresh,
+        }),
       });
       setExpResult(res);
       void loadSavedReports("SCALPER_EXPIRY");
@@ -570,14 +588,29 @@ export default function NiftyScalper({
             </label>
           )}
           {tab === "expiry" && (
-            <label>
-              Past trading days
-              <select value={lookbackDays} onChange={(e) => setLookbackDays(Number(e.target.value))}>
-                <option value={3}>Last 3 weekdays</option>
-                <option value={5}>Last 5 weekdays</option>
-                <option value={7}>Last 7 weekdays</option>
-              </select>
-            </label>
+            <>
+              <label>
+                Past trading days
+                <select value={lookbackDays} onChange={(e) => setLookbackDays(Number(e.target.value))}>
+                  <option value={3}>Last 3 weekdays</option>
+                  <option value={5}>Last 5 weekdays</option>
+                  <option value={7}>Last 7 weekdays</option>
+                  <option value={0}>Custom date range</option>
+                </select>
+              </label>
+              {lookbackDays === 0 && (
+                <>
+                  <label>
+                    From date (IST)
+                    <input type="date" value={rangeFromDate} max={rangeToDate || todayIST()} onChange={(e) => setRangeFromDate(e.target.value)} />
+                  </label>
+                  <label>
+                    To date (IST)
+                    <input type="date" value={rangeToDate} min={rangeFromDate} max={todayIST()} onChange={(e) => setRangeToDate(e.target.value)} />
+                  </label>
+                </>
+              )}
+            </>
           )}
           <label>
             Expiry
@@ -710,7 +743,7 @@ export default function NiftyScalper({
         ) : tab === "expiry" ? (
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Runs the exact scalper rules across the last {lookbackDays} weekdays of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (skips holidays / days with no candles).
+              Runs the exact scalper rules across {lookbackDays === 0 ? `${fmtDateFull(rangeFromDate)} – ${fmtDateFull(rangeToDate)}` : `the last ${lookbackDays} weekdays`} of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (up to 20 weekdays; skips holidays / days with no candles).
             </small>
             <button type="button" className="scalper-btn-arm" disabled={expBusy || !expiry} onClick={() => runExpiryBacktest(false)}>
               {expBusy ? "Running all days…" : "Run Expiry Multi-Day Backtest"}
@@ -880,7 +913,10 @@ export default function NiftyScalper({
       {tab === "expiry" && expResult && (
         <div className="scalper-card">
           <div className="scalper-card-head">
-            <h3>Expiry Multi-Day P&amp;L · {expResult.expiry} ({expResult.candleSize})</h3>
+            <h3>
+              Expiry Multi-Day P&amp;L · {expResult.expiry}
+              {expResult.fromDate && expResult.toDate ? ` · ${fmtDateShort(expResult.fromDate)} – ${fmtDateShort(expResult.toDate)}` : ""} ({expResult.candleSize})
+            </h3>
             <div className="scalper-actions">
               <small>
                 {expResult.cached ? `Loaded from DB${expResult.savedAt ? ` · ${fmtTime(new Date(expResult.savedAt).getTime())}` : ""}` : "Saved to DB"} · {expResult.summary.daysWithData} day(s) · {expResult.summary.totalTrades} scalps
@@ -1134,6 +1170,8 @@ export default function NiftyScalper({
           const tf = c.candleSize || (String(r.label || "").includes("1m") ? "1m" : "5m");
           const lots = c.lots || (String(r.label || "").match(/(\d+)L/)?.[1] ?? "—");
           const expiryStr = r.params?.expiry || (String(r.label || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.keyDate);
+          const fromStr = r.params?.fromDate || "";
+          const toStr = r.params?.toDate || "";
           const daysStr = r.params?.days || (String(r.label || "").match(/(\d+)d/)?.[1] ?? "");
           const strikeStr = r.params?.strike || (String(r.label || "").match(/\b(2\d{4})\b/)?.[1] ?? "—");
           const ml = Number(c.maxDailyLossInr || 0);
@@ -1141,10 +1179,14 @@ export default function NiftyScalper({
           const rollover = c.enableRollover === false ? "OFF" : c.enableRollover === true ? `RO:${c.maxRolloversPerDay ?? 2}` : "—";
           const mode = c.autoTune === true ? "Auto" : c.autoTune === false ? "Manual" : "—";
           const groupKey = isExpiry
-            ? `${expiryStr}__${tf}__${daysStr || "3"}`
+            ? fromStr && toStr
+              ? `${expiryStr}__${tf}__${fromStr}_${toStr}`
+              : `${expiryStr}__${tf}__${daysStr || "3"}`
             : `${r.keyDate || expiryStr}__${tf}`;
           const groupTitle = isExpiry
-            ? `Expiry ${fmtDateFull(expiryStr)} · ${tf} · Last ${daysStr || "3"}d`
+            ? fromStr && toStr
+              ? `Expiry ${fmtDateFull(expiryStr)} · ${tf} · ${fmtDateShort(fromStr)} – ${fmtDateShort(toStr)}`
+              : `Expiry ${fmtDateFull(expiryStr)} · ${tf} · Last ${daysStr || "3"}d`
             : `${fmtDateFull(r.keyDate || expiryStr)} · ${tf}`;
           return { tf, lots, strikeStr, ml, streak, rollover, mode, groupKey, groupTitle };
         };
