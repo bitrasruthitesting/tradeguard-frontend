@@ -663,7 +663,7 @@ export default function NiftyScalper({
           </label>
           <label className="scalper-check-label">
             <input type="checkbox" checked={cfg.usePatterns} onChange={(e) => setField("usePatterns", e.target.checked)} />
-            SMC (BOS/CHoCH/OB/Liq) + Patterns + 9EMA/Fib
+            EMA + VWAP + Trend + Patterns + Candles
           </label>
           <label className="scalper-check-label">
             <input type="checkbox" checked={cfg.useBreakoutCandleSl} onChange={(e) => setField("useBreakoutCandleSl", e.target.checked)} />
@@ -817,20 +817,10 @@ export default function NiftyScalper({
                     <div className="scalper-pattern-strip">
                       <span className={`scalper-tag${ev.mtf.h1Trend === "UPTREND" ? " is-mint" : ev.mtf.h1Trend === "DOWNTREND" ? " is-amber" : ""}`}>H1: {ev.mtf.h1Trend}</span>
                       <span className={`scalper-tag${ev.mtf.m5Confirm === "BULLISH" ? " is-mint" : ev.mtf.m5Confirm === "BEARISH" ? " is-amber" : ""}`}>M5: {ev.mtf.m5Confirm}</span>
-                      {ev.dipRise?.action && ev.dipRise.action !== "NEUTRAL" && <span className={`scalper-tag${ev.dipRise.action === "BUY_ON_DIP" ? " is-mint" : " is-amber"}`}>{ev.dipRise.action}</span>}
-                      {ev.dipRise?.oiBias && ev.dipRise.oiBias !== "NEUTRAL" && <span className="scalper-tag">{ev.dipRise.oiBias}</span>}
-                      {ev.dipRise && <span className={`scalper-tag${ev.dipRise.zone === "STRETCHED_HIGH" ? " is-amber" : ev.dipRise.zone === "DISCOUNT_DIP" ? " is-mint" : ""}`}>EMA9 {ev.dipRise.distFromEma9Pct >= 0 ? "+" : ""}{ev.dipRise.distFromEma9Pct}%</span>}
                       {ev.emaRibbon?.alignment && ev.emaRibbon.alignment !== "WARMUP" && <span className={`scalper-tag${ev.emaRibbon.alignment.includes("BULL") ? " is-mint" : ev.emaRibbon.alignment.includes("BEAR") ? " is-amber" : ""}`}>EMA 9/21/50: {ev.emaRibbon.alignment}</span>}
-                      {ev.parabolicSar?.trend && ev.parabolicSar.trend !== "NEUTRAL" && <span className={`scalper-tag${ev.parabolicSar.trend === "BULL" ? " is-mint" : " is-amber"}`}>SAR: {ev.parabolicSar.trend}{ev.parabolicSar.flipped !== "NONE" ? " FLIP" : ""}</span>}
-                      {ev.orderFlow && <span className={`scalper-tag${ev.orderFlow.buyPressurePct >= 60 ? " is-mint" : ev.orderFlow.buyPressurePct <= 40 ? " is-amber" : ""}`}>OF {ev.orderFlow.buyPressurePct}% · CVD {ev.orderFlow.cvdSlope}</span>}
-                      {ev.volumeProfile?.pocPaise ? <span className="scalper-tag">POC ₹{(ev.volumeProfile.pocPaise / 100).toFixed(0)} · VAL ₹{(ev.volumeProfile.valPaise / 100).toFixed(0)} · VAH ₹{(ev.volumeProfile.vahPaise / 100).toFixed(0)}</span> : null}
-                      {ev.atrPts != null && <span className="scalper-tag">ATR ₹{ev.atrPts}</span>}
-                      {ev.smc?.choch && ev.smc.choch !== "NONE" && <span className={`scalper-tag${ev.smc.choch === "BULL" ? " is-mint" : " is-amber"}`}>CHoCH: {ev.smc.choch}</span>}
-                      {ev.smc?.bos && ev.smc.bos !== "NONE" && <span className={`scalper-tag${ev.smc.bos === "BULL" ? " is-mint" : " is-amber"}`}>BOS: {ev.smc.bos}</span>}
-                      {ev.smc?.liquiditySweep && ev.smc.liquiditySweep !== "NONE" && <span className={`scalper-tag${ev.smc.liquiditySweep === "BULL_SWEEP" ? " is-mint" : " is-amber"}`}>{ev.smc.liquiditySweep}</span>}
-                      {ev.smc?.orderBlock && <span className={`scalper-tag${ev.smc.orderBlock.type === "BULL_OB" ? " is-mint" : " is-amber"}`}>{ev.smc.orderBlock.type}{ev.smc.orderBlock.retest ? " RETEST" : ""}</span>}
-                      {ev.patternTag && ev.patternTag !== "NONE" && <span className="scalper-tag is-mint">{ev.patternTag}</span>}
-                      {ev.fibPivots?.pp ? <span className="scalper-tag">PP ₹{(ev.fibPivots.pp / 100).toFixed(0)} · R1 ₹{(ev.fibPivots.r1 / 100).toFixed(0)} · S1 ₹{(ev.fibPivots.s1 / 100).toFixed(0)}</span> : null}
+                      {ev.vwapPullback?.qualified && <span className="scalper-tag is-mint">VWAP PULLBACK</span>}
+                      {ev.candleType && ev.candleType !== "NONE" && <span className="scalper-tag">{ev.candleType}</span>}
+                      {ev.patternTag && ev.patternTag !== "NONE" && ev.patternTag !== ev.candleType && <span className="scalper-tag is-mint">{ev.patternTag}</span>}
                     </div>
                   )}
                   <span className="scalper-reason">{ev?.reason || "Arm Live Scalper to stream real-time micro-momentum signals."}</span>
