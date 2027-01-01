@@ -779,7 +779,7 @@ export default function NiftyScalper({
       ) : (
       <div className="scalper-card">
         <div className="scalper-card-head">
-          <h3>Contract &amp; Donchian 10-Bar Live Rules</h3>
+          <h3>Live Scalper · Donchian 10-Bar Fast Break (5m Spot → ATM CE/PE)</h3>
           <small>
             {selectedContract
               ? `${selectedContract.CE.symbol} / ${selectedContract.PE.symbol} · ${Number(cfg.lots) * 65} qty`
@@ -805,43 +805,24 @@ export default function NiftyScalper({
             </select>
           </label>
           <label>
-            Timeframe
-            <select value={cfg.candleSize} onChange={(e) => setField("candleSize", e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
-              <option value="5m">5 minute (Clean · Pro)</option>
-              <option value="1m">1 minute (Fast)</option>
-            </select>
-          </label>
-          <label>
             Lots (65 qty/lot)
-            <input type="number" min={1} max={50} value={cfg.lots} onChange={(e) => setField("lots", Number(e.target.value) || 1)} disabled={tab === "live" && liveStatus?.armed} />
+            <input type="number" min={1} max={50} value={cfg.lots} onChange={(e) => setField("lots", Number(e.target.value) || 1)} disabled={Boolean(liveStatus?.armed)} />
           </label>
           <label>
-            Hard SL (pts)
-            <input type="number" step="0.5" min={1} value={cfg.stopLossPts} disabled={cfg.autoTune} onChange={(e) => setField("stopLossPts", Number(e.target.value))} />
+            Option SL (pts)
+            <input type="number" step="0.5" min={1} max={100} value={cfg.stopLossPts} onChange={(e) => setField("stopLossPts", Number(e.target.value))} />
           </label>
           <label>
             Breakeven at (pts)
-            <input type="number" step="0.5" min={1} value={cfg.breakevenPts} disabled={cfg.autoTune} onChange={(e) => setField("breakevenPts", Number(e.target.value))} />
+            <input type="number" step="0.5" min={1} max={100} value={cfg.breakevenPts} onChange={(e) => setField("breakevenPts", Number(e.target.value))} />
           </label>
           <label>
             Target (pts, 0=trail)
-            <input type="number" step="1" min={0} value={cfg.targetPts} onChange={(e) => setField("targetPts", Number(e.target.value))} />
+            <input type="number" step="1" min={0} max={200} value={cfg.targetPts} onChange={(e) => setField("targetPts", Number(e.target.value))} />
           </label>
           <label>
-            Adverse Flip Exit (pts)
-            <input type="number" step="0.5" min={0.5} value={cfg.adverseFlipPts} disabled={cfg.autoTune} onChange={(e) => setField("adverseFlipPts", Number(e.target.value))} />
-          </label>
-          <label>
-            Time-Stop (min)
-            <input type="number" step="1" min={0} value={cfg.timeStopMinutes} disabled={cfg.autoTune} onChange={(e) => setField("timeStopMinutes", Number(e.target.value))} />
-          </label>
-          <label>
-            Min Vol Ratio
-            <input type="number" step="0.05" min={0.5} value={cfg.minVolRatio} disabled={cfg.autoTune} onChange={(e) => setField("minVolRatio", Number(e.target.value))} />
-          </label>
-          <label>
-            Max Scalps / Day
-            <input type="number" min={1} max={50} value={cfg.maxTradesPerDay} onChange={(e) => setField("maxTradesPerDay", Number(e.target.value))} />
+            Max Trades / Day
+            <input type="number" min={1} max={20} value={cfg.maxTradesPerDay} onChange={(e) => setField("maxTradesPerDay", Number(e.target.value))} />
           </label>
           <label>
             Max Loss ₹ (0=auto ₹{autoMaxLossForLots(Number(cfg.lots))})
@@ -855,40 +836,10 @@ export default function NiftyScalper({
             Charges / Trade ₹ (0=auto ₹{autoChargesForLots(Number(cfg.lots))})
             <input type="number" step="10" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
           </label>
-          <label>
-            Parent Flip (pts)
-            <input type="number" step="1" min={5} max={100} value={cfg.parentFlipPts} onChange={(e) => setField("parentFlipPts", Number(e.target.value))} />
-          </label>
-          <label>
-            Max Rollovers / Day
-            <input type="number" step="1" min={0} max={10} value={cfg.maxRolloversPerDay} disabled={!cfg.enableRollover} onChange={(e) => setField("maxRolloversPerDay", Math.max(0, Number(e.target.value) || 0))} />
-          </label>
           <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.enableRollover} onChange={(e) => setField("enableRollover", e.target.checked)} />
-            Roll-Over flip (CE ↔ PE)
+            <input type="checkbox" checked={dynamicStrike} disabled={Boolean(liveStatus?.armed)} onChange={(e) => setDynamicStrike(e.target.checked)} />
+            Auto strike by Greeks (skip V1)
           </label>
-          <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.usePatterns} onChange={(e) => setField("usePatterns", e.target.checked)} />
-            EMA + VWAP + Trend + Patterns + Candles
-          </label>
-          <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.useBreakoutCandleSl} onChange={(e) => setField("useBreakoutCandleSl", e.target.checked)} />
-            Breakout-candle SL (1:2 RR)
-          </label>
-          <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.useParentIndex} onChange={(e) => setField("useParentIndex", e.target.checked)} />
-            Parent NIFTY Spot filter
-          </label>
-          <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.autoTune} onChange={(e) => setField("autoTune", e.target.checked)} />
-            Auto-tune rules from ATR/ADX
-          </label>
-          {tab === "live" && (
-            <label className="scalper-check-label">
-              <input type="checkbox" checked={dynamicStrike} disabled={liveStatus?.armed} onChange={(e) => setDynamicStrike(e.target.checked)} />
-              Auto strike by Greeks (skip V1)
-            </label>
-          )}
         </div>
 
         <div className="scalper-arm-row">
@@ -957,7 +908,7 @@ export default function NiftyScalper({
             <div className="scalper-kpi">
               <span>Profit Floor Lock</span>
               <b>{liveStatus?.locks?.profitFloorInr != null ? signedMoney(liveStatus.locks.profitFloorInr) : "—"}</b>
-              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || autoMaxLossForLots(Number(cfg.lots))} · RO {cfg.enableRollover ? `${liveStatus?.rolloversCount || 0}/${cfg.maxRolloversPerDay}` : "OFF"}</small>
+              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || autoMaxLossForLots(Number(cfg.lots))} · Pure Donchian-10</small>
             </div>
             <div className="scalper-kpi">
               <span>Trades / Streak</span>
@@ -1007,29 +958,24 @@ export default function NiftyScalper({
             {(["CE", "PE"] as const).map((side) => {
               const q = liveStatus?.liveQuotes?.[side];
               const ev = liveStatus?.lastEvaluation?.[side.toLowerCase()];
+              const d10 = liveStatus?.donchian10;
+              const triggerTxt =
+                side === "CE"
+                  ? d10?.channelHighPaise ? `> ₹${(d10.channelHighPaise / 100).toFixed(1)}` : "—"
+                  : d10?.channelLowPaise ? `< ₹${(d10.channelLowPaise / 100).toFixed(1)}` : "—";
               return (
                 <div key={side} className={`scalper-leg-card${ev?.qualified ? " is-ready" : ""}`}>
                   <div className="scalper-leg-head">
-                    <b>{side} {ev?.qualified ? "· SIGNAL READY" : `· Score ${ev?.score ?? 0}`}</b>
+                    <b>{side} {ev?.qualified ? "· BREAKOUT READY" : "· WATCHING"}</b>
                     <strong>{q?.ltpPaise ? `₹${(q.ltpPaise / 100).toFixed(2)}` : "—"}</strong>
                   </div>
                   <div className="scalper-metrics-row">
                     <div className="scalper-mini-cell"><span>Spread</span><b>{q?.spreadPaise != null ? `₹${(q.spreadPaise / 100).toFixed(2)}` : "—"}</b></div>
-                    <div className="scalper-mini-cell"><span>VWAP</span><b>{ev?.vwapPaise ? `₹${(ev.vwapPaise / 100).toFixed(2)}` : "—"}</b></div>
-                    <div className="scalper-mini-cell"><span>RSI / ADX</span><b>{ev?.rsi ?? "—"} / {ev?.adx ?? "—"}</b></div>
-                    <div className="scalper-mini-cell"><span>Vol Ratio</span><b>{ev?.volRatio != null ? `${ev.volRatio}x` : "—"}</b></div>
+                    <div className="scalper-mini-cell"><span>Spot Trigger</span><b>{triggerTxt}</b></div>
+                    <div className="scalper-mini-cell"><span>Spot Close</span><b>{d10?.spotClosePaise ? `₹${(d10.spotClosePaise / 100).toFixed(1)}` : "—"}</b></div>
+                    <div className="scalper-mini-cell"><span>Body %</span><b>{d10?.bodyRatio ? `${Math.round(d10.bodyRatio * 100)}% (≥45%)` : "—"}</b></div>
                   </div>
-                  {ev?.mtf && (
-                    <div className="scalper-pattern-strip">
-                      <span className={`scalper-tag${ev.mtf.h1Trend === "UPTREND" ? " is-mint" : ev.mtf.h1Trend === "DOWNTREND" ? " is-amber" : ""}`}>H1: {ev.mtf.h1Trend}</span>
-                      <span className={`scalper-tag${ev.mtf.m5Confirm === "BULLISH" ? " is-mint" : ev.mtf.m5Confirm === "BEARISH" ? " is-amber" : ""}`}>M5: {ev.mtf.m5Confirm}</span>
-                      {ev.emaRibbon?.alignment && ev.emaRibbon.alignment !== "WARMUP" && <span className={`scalper-tag${ev.emaRibbon.alignment.includes("BULL") ? " is-mint" : ev.emaRibbon.alignment.includes("BEAR") ? " is-amber" : ""}`}>EMA 9/21/50: {ev.emaRibbon.alignment}</span>}
-                      {ev.vwapPullback?.qualified && <span className="scalper-tag is-mint">VWAP PULLBACK</span>}
-                      {ev.candleType && ev.candleType !== "NONE" && <span className="scalper-tag">{ev.candleType}</span>}
-                      {ev.patternTag && ev.patternTag !== "NONE" && ev.patternTag !== ev.candleType && <span className="scalper-tag is-mint">{ev.patternTag}</span>}
-                    </div>
-                  )}
-                  <span className="scalper-reason">{ev?.reason || "Arm Live Scalper to stream real-time micro-momentum signals."}</span>
+                  <span className="scalper-reason">{ev?.reason || "Arm Live Scalper to monitor Donchian 10-Bar Spot breakouts (09:30–14:45 IST)."}</span>
                 </div>
               );
             })}
