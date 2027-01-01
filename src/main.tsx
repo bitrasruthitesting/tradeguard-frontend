@@ -1829,6 +1829,31 @@ function ReadOnlyMonitor({
     Boolean(ordersError) ||
     needsReview ||
     executionPlan?.state === "EXECUTION_ERROR";
+  const topLt = market === "NIFTY" ? executionPlan?.liveTracking : null;
+  const topActiveSide = topLt?.activeSide ? String(topLt.activeSide).toLowerCase() : "";
+  const topActiveLtpPaise =
+    topLt?.mode === "IN_POSITION" && (topActiveSide === "ce" || topActiveSide === "pe")
+      ? Number(topLt[topActiveSide]?.ltpPaise || 0)
+      : 0;
+  const topFillPaise = Number(topLt?.fillPricePaise || 0);
+  const topQty = Number(topLt?.filledQty || 0);
+  const liveOrderPnl =
+    topLt?.mode === "IN_POSITION" && topActiveLtpPaise > 0 && topFillPaise > 0 && topQty > 0
+      ? {
+          perUnit: (topActiveLtpPaise - topFillPaise) / 100,
+          total: ((topActiveLtpPaise - topFillPaise) / 100) * topQty,
+          pct: ((topActiveLtpPaise - topFillPaise) / topFillPaise) * 100,
+        }
+      : null;
+  const pnlTone = !liveOrderPnl
+    ? ""
+    : liveOrderPnl.total > 0
+      ? " is-profit"
+      : liveOrderPnl.total < 0
+        ? " is-loss"
+        : " is-flat";
+  const formatSignedMoney = (val: number) =>
+    `${val > 0 ? "+" : ""}${money(val)}`;
   const brokerOrdersCard = (
     <div className="live-secondary-card live-broker-card">
       <div className="live-section-subhead">
@@ -1959,6 +1984,12 @@ function ReadOnlyMonitor({
               <i className={`dot${isLiveActive ? "" : " muted"}`} />
               {activeStatusLabel}
             </span>
+            {liveOrderPnl && (
+              <span className={`live-pnl-pill${pnlTone}`} title={`Running P&L on ${topQty} qty @ ₹${(topFillPaise / 100).toFixed(2)}`}>
+                P&amp;L <b>{formatSignedMoney(liveOrderPnl.total)}</b>
+                <small>{liveOrderPnl.pct > 0 ? "+" : ""}{liveOrderPnl.pct.toFixed(1)}%</small>
+              </span>
+            )}
           </div>
           <div className="live-cockpit-right">
             <span className="live-cockpit-date">{todayIST()} IST</span>
@@ -2396,8 +2427,27 @@ function ReadOnlyMonitor({
                       );
                     })}
                   </div>
-                  {lt.mode === "IN_POSITION" && (
+                  {lt.mode === "IN_POSITION" && (() => {
+                    const posLeg = lt.activeSide?.toLowerCase() === "pe" ? lt.pe : lt.ce;
+                    const posLtp = Number(posLeg?.ltpPaise || 0);
+                    const posFill = Number(lt.fillPricePaise || 0);
+                    const posQty = Number(lt.filledQty || 0);
+                    const hasPnl = posLtp > 0 && posFill > 0 && posQty > 0;
+                    const perUnit = hasPnl ? (posLtp - posFill) / 100 : 0;
+                    const totalPnl = hasPnl ? perUnit * posQty : 0;
+                    const pctPnl = hasPnl ? ((posLtp - posFill) / posFill) * 100 : 0;
+                    const kpiTone = !hasPnl ? "" : totalPnl > 0 ? " is-profit" : totalPnl < 0 ? " is-loss" : " is-flat";
+                    return (
                     <div className="live-pos-strip">
+                      <div className={`live-kpi-cell is-pnl${kpiTone}`}>
+                        <span>Running P&amp;L</span>
+                        <b>{hasPnl ? formatSignedMoney(totalPnl) : "—"}</b>
+                        {hasPnl && (
+                          <small>
+                            {perUnit > 0 ? "+" : ""}{perUnit.toFixed(2)}/u · {pctPnl > 0 ? "+" : ""}{pctPnl.toFixed(1)}%
+                          </small>
+                        )}
+                      </div>
                       <div className="live-kpi-cell"><span>Fill</span><b>{fmtPaise(lt.fillPricePaise)}</b></div>
                       <div className="live-kpi-cell"><span>Qty</span><b>{lt.filledQty ?? "—"}</b></div>
                       <div className="live-kpi-cell is-sl"><span>Active SL</span><b>{fmtPaise(lt.activeStopPaise)}</b></div>
@@ -2405,7 +2455,8 @@ function ReadOnlyMonitor({
                       <div className="live-kpi-cell is-target"><span>Next Target</span><b>{fmtPaise(lt.nextTargetPaise)}</b></div>
                       <div className="live-kpi-cell is-trail"><span>Next Trail SL</span><b>{fmtPaise(lt.nextTrailStopPaise)}</b></div>
                     </div>
-                  )}
+                    );
+                  })()}
                   {ladderTargets.length > 0 && (() => {
                     const anchor = Number(lt.mode === "IN_POSITION" && lt.fillPricePaise ? lt.fillPricePaise : ladderSide?.highPaise || 0);
                     const lastTarget = Number(ladderTargets[ladderTargets.length - 1] || 0);

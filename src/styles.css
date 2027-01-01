@@ -215,8 +215,8 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 .live-monitor-panel.is-focus-mode .live-leg-levels{font-size:10.5px;gap:3px 14px}
 .live-monitor-panel.is-focus-mode .live-target-chips{grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:6px}
 .live-monitor-panel.is-focus-mode .live-target-ladder{padding:9px 11px;gap:6px}
-.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
-@media(max-width:1100px){.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+@media(max-width:1280px){.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:640px){.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .live-monitor-panel.is-focus-mode .live-timeline-lower-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-top:0;align-items:start}
@@ -280,3 +280,22 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 .live-target-chip.chip-staged{box-shadow:0 0 12px #55a8df2e,inset 0 0 0 1px #55a8df44}
 .live-target-chip.chip-next{box-shadow:0 0 12px #5ac49d33,inset 0 0 0 1px #5ac49d44}
 @media(max-width:900px){.live-next-move-main{gap:8px}.live-tracker-time{margin-left:0}}
+
+/* === Running Order P&L (Profit Green / Loss Red) === */
+.live-pnl-pill{display:inline-flex;align-items:baseline;gap:6px;padding:3px 9px;border-radius:999px;border:1px solid #2b454f;background:#0c1e27;font:600 10px 'DM Mono',monospace;color:#b9ccd4;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live-pnl-pill b{font:700 11.5px 'DM Mono',monospace}
+.live-pnl-pill small{font:600 9.5px 'DM Mono',monospace;opacity:.85}
+.live-pnl-pill.is-profit{border-color:#2f8262;background:#0d291f;color:#8ef2c8}
+.live-pnl-pill.is-profit b{color:#6df7ba}
+.live-pnl-pill.is-loss{border-color:#8e3b3b;background:#291214;color:#ffa3a3}
+.live-pnl-pill.is-loss b{color:#ff7878}
+.live-kpi-cell.is-pnl{border-color:#2b454f;background:#0c1b24}
+.live-kpi-cell.is-pnl>small{font:500 9.5px 'DM Mono',monospace;color:#99b3bd;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-kpi-cell.is-pnl.is-profit{border-color:#2f8262;background:linear-gradient(155deg,#0f3023,#0a1f19);box-shadow:inset 0 1px 0 #7ef0be22}
+.live-kpi-cell.is-pnl.is-profit>span{color:#7ee8ba}
+.live-kpi-cell.is-pnl.is-profit>b{color:#6df7ba}
+.live-kpi-cell.is-pnl.is-profit>small{color:#8adab8}
+.live-kpi-cell.is-pnl.is-loss{border-color:#8e3b3b;background:linear-gradient(155deg,#2e1316,#1b1013);box-shadow:inset 0 1px 0 #ff858522}
+.live-kpi-cell.is-pnl.is-loss>span{color:#f09c9c}
+.live-kpi-cell.is-pnl.is-loss>b{color:#ff7878}
+.live-kpi-cell.is-pnl.is-loss>small{color:#e69b9b}
