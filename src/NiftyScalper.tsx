@@ -708,7 +708,7 @@ export default function NiftyScalper({
       {tab === "lab" ? (
         <div className="scalper-card">
           <div className="scalper-card-head">
-            <h3>All-20 NIFTY Scalping Strategy Lab (Top 4 Kept + 16 New)</h3>
+            <h3>All-20 NIFTY Scalping Strategy Lab (Top 5 Kept + 15 New)</h3>
             <small>Fetches Spot + ATM CE/PE once &amp; ranks all 20 strategies fairly by Net P&amp;L</small>
           </div>
           <div className="scalper-form-grid">
@@ -773,7 +773,7 @@ export default function NiftyScalper({
           </div>
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Kept Top 4 (VWAP Pullback, Round-100, Narrow CPR/IB, PDH/PDL Sweep) + 16 new strategies (Supertrend, BB Squeeze, RSI Hook, MACD, Donchian 20, Gap Fill, Gap-and-Go, 1st-Hr Break, Pin Bar, Engulfing, Double B/T, 3-Bar Burst, VWAP ±1.5σ, Option VWAP Cross, Option Day-High, Midday Box).
+              Kept Top 5 (Donchian-20, 1st-Hr Break, Midday Box, Option Day-High, Gap-Fill Fade) + 15 new (Donchian-10/30, Keltner, NR7, 30m Range, PDH/PDL Break, Option 12-Bar/1st-Hr, Pivot R1/S1, EMA 5/13, EMA20+3Bar, ROC-5, Stoch, ATR Expansion, Power Hour).
             </small>
             <button type="button" className="scalper-btn-arm" disabled={labBusy || !expiry} onClick={() => runStrategyLab(false)}>
               {labBusy ? "Running all 20 strategies…" : "Run All 20 Backtests"}
