@@ -116,6 +116,8 @@ export default function NiftyScalper({
     breakevenPts: 8,
     targetPts: 0,
     maxTradesPerDay: 4,
+    maxDailyLossInr: 0,
+    maxConsecutiveLosses: 3,
     roundTripChargesPerTradeInr: 0,
   });
   const [d10Result, setD10Result] = useState<any>(null);
@@ -199,6 +201,10 @@ export default function NiftyScalper({
             ...prev,
             maxConsecutiveLosses: res.defaults.scalperMaxConsecutiveLosses ?? prev.maxConsecutiveLosses,
             profitFloorPct: res.defaults.scalperProfitFloorPct ?? prev.profitFloorPct,
+          }));
+          setD10Cfg((prev) => ({
+            ...prev,
+            maxConsecutiveLosses: res.defaults.scalperMaxConsecutiveLosses ?? prev.maxConsecutiveLosses,
           }));
         }
       })
@@ -763,13 +769,21 @@ export default function NiftyScalper({
               <input type="number" min={1} max={20} value={d10Cfg.maxTradesPerDay} onChange={(e) => setD10Cfg((p) => ({ ...p, maxTradesPerDay: Math.max(1, Math.min(20, Number(e.target.value) || 4)) }))} />
             </label>
             <label>
+              Max Loss ₹ (0=auto ₹{autoMaxLossForLots(d10Cfg.lots)})
+              <input type="number" step="500" min={0} value={d10Cfg.maxDailyLossInr} onChange={(e) => setD10Cfg((p) => ({ ...p, maxDailyLossInr: Math.max(0, Number(e.target.value) || 0) }))} />
+            </label>
+            <label>
+              Max Consec Losses (0=off)
+              <input type="number" step="1" min={0} max={20} value={d10Cfg.maxConsecutiveLosses} onChange={(e) => setD10Cfg((p) => ({ ...p, maxConsecutiveLosses: Math.max(0, Math.min(20, Number(e.target.value) || 0)) }))} />
+            </label>
+            <label>
               Charges / Trade ₹ (0=auto ₹{autoChargesForLots(d10Cfg.lots)})
               <input type="number" min={0} step={10} value={d10Cfg.roundTripChargesPerTradeInr} onChange={(e) => setD10Cfg((p) => ({ ...p, roundTripChargesPerTradeInr: Math.max(0, Number(e.target.value) || 0) }))} />
             </label>
           </div>
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Buys ATM CE when 5m Spot closes above the prior 10-bar High (strong green body ≥45%) or ATM PE below the prior 10-bar Low (strong red body ≥45%), auto-picking each day’s opening ATM strike (up to 35 weekdays / full month).
+              Buys ATM CE on 5m Spot close above prior 10-bar High (strong green ≥45%) or PE below prior 10-bar Low (strong red ≥45%), auto-picking each day’s opening ATM strike with the exact same Live risk locks (Max Loss ₹ + Consec Loss cap).
             </small>
             <button type="button" className="scalper-btn-arm" disabled={d10Busy || !expiry} onClick={() => runDonchian10Backtest(false)}>
               {d10Busy ? "Running Donchian-10…" : "Run Donchian-10 Backtest"}
@@ -1133,7 +1147,7 @@ export default function NiftyScalper({
                       <td>{d.weekday}</td>
                       <td><b>{d.selectedStrike}</b></td>
                       <td>{d.dayOpenSpot ? `₹${d.dayOpenSpot}` : "—"}</td>
-                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L)</td>
+                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L){d.metrics.lockedBy ? <span className="scalper-tag is-amber" title={d.metrics.lockedReason || d.metrics.lockedBy} style={{ marginLeft: 5 }}>{d.metrics.lockedBy === "CONSECUTIVE_LOSS_LOCK" ? "Streak Lock" : "Max Loss"}</span> : null}</td>
                       <td>{d.metrics.winRatePct}%</td>
                       <td>{signedMoney(d.metrics.grossPnlInr)}</td>
                       <td>₹{d.metrics.chargesInr}</td>
@@ -1348,7 +1362,7 @@ export default function NiftyScalper({
                       <td>{d.weekday}</td>
                       <td><b>{d.selectedStrike}</b></td>
                       <td>{d.dayOpenSpot ? `₹${d.dayOpenSpot}` : "—"}</td>
-                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L)</td>
+                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L){d.metrics.lockedBy ? <span className="scalper-tag is-amber" title={d.metrics.lockedReason || d.metrics.lockedBy} style={{ marginLeft: 5 }}>{d.metrics.lockedBy === "CONSECUTIVE_LOSS_LOCK" ? "Streak Lock" : "Max Loss"}</span> : null}</td>
                       <td>{d.metrics.winRatePct}%</td>
                       <td>{signedMoney(d.metrics.grossPnlInr)}</td>
                       <td>₹{d.metrics.chargesInr}</td>
@@ -1601,7 +1615,7 @@ export default function NiftyScalper({
                       <td>{d.weekday}</td>
                       <td><b>{d.selectedStrike}</b></td>
                       <td>{d.dayOpenSpot ? `₹${d.dayOpenSpot}` : "—"}</td>
-                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L)</td>
+                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L){d.metrics.lockedBy ? <span className="scalper-tag is-amber" title={d.metrics.lockedReason || d.metrics.lockedBy} style={{ marginLeft: 5 }}>{d.metrics.lockedBy === "CONSECUTIVE_LOSS_LOCK" ? "Streak Lock" : "Max Loss"}</span> : null}</td>
                       <td>{d.metrics.winRatePct}%</td>
                       <td>{signedMoney(d.metrics.grossPnlInr)}</td>
                       <td>₹{d.metrics.chargesInr}</td>
