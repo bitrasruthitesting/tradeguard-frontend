@@ -242,3 +242,4 @@
 }
 .scalper-tag.is-mint { background: #102c22; color: #7ef0be; border-color: #29654f; }
 .scalper-tag.is-amber { background: #2b2210; color: #f4c66a; border-color: #665025; }
+.scalper-pattern-strip { display: flex; flex-wrap: wrap; gap: 5px; }

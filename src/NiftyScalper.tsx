@@ -94,9 +94,12 @@ const DEFAULT_CFG = {
   profitFloorActivationInr: 0,
   profitFloorPct: 0.5,
   roundTripChargesPerTradeInr: 0,
-  skipLunchChop: true,
   useParentIndex: true,
   autoTune: true,
+  usePatterns: true,
+  enableRollover: true,
+  maxRolloversPerDay: 2,
+  useBreakoutCandleSl: false,
 };
 
 export default function NiftyScalper({
@@ -650,9 +653,21 @@ export default function NiftyScalper({
             Parent Flip (pts)
             <input type="number" step="1" min={5} max={100} value={cfg.parentFlipPts} onChange={(e) => setField("parentFlipPts", Number(e.target.value))} />
           </label>
+          <label>
+            Max Rollovers / Day
+            <input type="number" step="1" min={0} max={10} value={cfg.maxRolloversPerDay} disabled={!cfg.enableRollover} onChange={(e) => setField("maxRolloversPerDay", Math.max(0, Number(e.target.value) || 0))} />
+          </label>
           <label className="scalper-check-label">
-            <input type="checkbox" checked={cfg.skipLunchChop} onChange={(e) => setField("skipLunchChop", e.target.checked)} />
-            Skip lunch chop (12:15–13:15)
+            <input type="checkbox" checked={cfg.enableRollover} onChange={(e) => setField("enableRollover", e.target.checked)} />
+            Roll-Over flip (CE ↔ PE)
+          </label>
+          <label className="scalper-check-label">
+            <input type="checkbox" checked={cfg.usePatterns} onChange={(e) => setField("usePatterns", e.target.checked)} />
+            SMC (BOS/CHoCH/OB/Liq) + Patterns + 9EMA/Fib
+          </label>
+          <label className="scalper-check-label">
+            <input type="checkbox" checked={cfg.useBreakoutCandleSl} onChange={(e) => setField("useBreakoutCandleSl", e.target.checked)} />
+            Breakout-candle SL (1:2 RR)
           </label>
           <label className="scalper-check-label">
             <input type="checkbox" checked={cfg.useParentIndex} onChange={(e) => setField("useParentIndex", e.target.checked)} />
@@ -755,7 +770,7 @@ export default function NiftyScalper({
             <div className="scalper-kpi">
               <span>Profit Floor Lock</span>
               <b>{liveStatus?.locks?.profitFloorInr != null ? signedMoney(liveStatus.locks.profitFloorInr) : "—"}</b>
-              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || autoMaxLossForLots(Number(cfg.lots))} · Lunch {cfg.skipLunchChop ? "skip" : "ON"}</small>
+              <small>Max Loss −₹{liveStatus?.locks?.maxDailyLossInr || autoMaxLossForLots(Number(cfg.lots))} · RO {cfg.enableRollover ? `${liveStatus?.rolloversCount || 0}/${cfg.maxRolloversPerDay}` : "OFF"}</small>
             </div>
             <div className="scalper-kpi">
               <span>Trades / Streak</span>
@@ -798,6 +813,26 @@ export default function NiftyScalper({
                     <div className="scalper-mini-cell"><span>RSI / ADX</span><b>{ev?.rsi ?? "—"} / {ev?.adx ?? "—"}</b></div>
                     <div className="scalper-mini-cell"><span>Vol Ratio</span><b>{ev?.volRatio != null ? `${ev.volRatio}x` : "—"}</b></div>
                   </div>
+                  {ev?.mtf && (
+                    <div className="scalper-pattern-strip">
+                      <span className={`scalper-tag${ev.mtf.h1Trend === "UPTREND" ? " is-mint" : ev.mtf.h1Trend === "DOWNTREND" ? " is-amber" : ""}`}>H1: {ev.mtf.h1Trend}</span>
+                      <span className={`scalper-tag${ev.mtf.m5Confirm === "BULLISH" ? " is-mint" : ev.mtf.m5Confirm === "BEARISH" ? " is-amber" : ""}`}>M5: {ev.mtf.m5Confirm}</span>
+                      {ev.dipRise?.action && ev.dipRise.action !== "NEUTRAL" && <span className={`scalper-tag${ev.dipRise.action === "BUY_ON_DIP" ? " is-mint" : " is-amber"}`}>{ev.dipRise.action}</span>}
+                      {ev.dipRise?.oiBias && ev.dipRise.oiBias !== "NEUTRAL" && <span className="scalper-tag">{ev.dipRise.oiBias}</span>}
+                      {ev.dipRise && <span className={`scalper-tag${ev.dipRise.zone === "STRETCHED_HIGH" ? " is-amber" : ev.dipRise.zone === "DISCOUNT_DIP" ? " is-mint" : ""}`}>EMA9 {ev.dipRise.distFromEma9Pct >= 0 ? "+" : ""}{ev.dipRise.distFromEma9Pct}%</span>}
+                      {ev.emaRibbon?.alignment && ev.emaRibbon.alignment !== "WARMUP" && <span className={`scalper-tag${ev.emaRibbon.alignment.includes("BULL") ? " is-mint" : ev.emaRibbon.alignment.includes("BEAR") ? " is-amber" : ""}`}>EMA 9/21/50: {ev.emaRibbon.alignment}</span>}
+                      {ev.parabolicSar?.trend && ev.parabolicSar.trend !== "NEUTRAL" && <span className={`scalper-tag${ev.parabolicSar.trend === "BULL" ? " is-mint" : " is-amber"}`}>SAR: {ev.parabolicSar.trend}{ev.parabolicSar.flipped !== "NONE" ? " FLIP" : ""}</span>}
+                      {ev.orderFlow && <span className={`scalper-tag${ev.orderFlow.buyPressurePct >= 60 ? " is-mint" : ev.orderFlow.buyPressurePct <= 40 ? " is-amber" : ""}`}>OF {ev.orderFlow.buyPressurePct}% · CVD {ev.orderFlow.cvdSlope}</span>}
+                      {ev.volumeProfile?.pocPaise ? <span className="scalper-tag">POC ₹{(ev.volumeProfile.pocPaise / 100).toFixed(0)} · VAL ₹{(ev.volumeProfile.valPaise / 100).toFixed(0)} · VAH ₹{(ev.volumeProfile.vahPaise / 100).toFixed(0)}</span> : null}
+                      {ev.atrPts != null && <span className="scalper-tag">ATR ₹{ev.atrPts}</span>}
+                      {ev.smc?.choch && ev.smc.choch !== "NONE" && <span className={`scalper-tag${ev.smc.choch === "BULL" ? " is-mint" : " is-amber"}`}>CHoCH: {ev.smc.choch}</span>}
+                      {ev.smc?.bos && ev.smc.bos !== "NONE" && <span className={`scalper-tag${ev.smc.bos === "BULL" ? " is-mint" : " is-amber"}`}>BOS: {ev.smc.bos}</span>}
+                      {ev.smc?.liquiditySweep && ev.smc.liquiditySweep !== "NONE" && <span className={`scalper-tag${ev.smc.liquiditySweep === "BULL_SWEEP" ? " is-mint" : " is-amber"}`}>{ev.smc.liquiditySweep}</span>}
+                      {ev.smc?.orderBlock && <span className={`scalper-tag${ev.smc.orderBlock.type === "BULL_OB" ? " is-mint" : " is-amber"}`}>{ev.smc.orderBlock.type}{ev.smc.orderBlock.retest ? " RETEST" : ""}</span>}
+                      {ev.patternTag && ev.patternTag !== "NONE" && <span className="scalper-tag is-mint">{ev.patternTag}</span>}
+                      {ev.fibPivots?.pp ? <span className="scalper-tag">PP ₹{(ev.fibPivots.pp / 100).toFixed(0)} · R1 ₹{(ev.fibPivots.r1 / 100).toFixed(0)} · S1 ₹{(ev.fibPivots.s1 / 100).toFixed(0)}</span> : null}
+                    </div>
+                  )}
                   <span className="scalper-reason">{ev?.reason || "Arm Live Scalper to stream real-time micro-momentum signals."}</span>
                 </div>
               );
@@ -929,17 +964,17 @@ export default function NiftyScalper({
             <table>
               <thead>
                 <tr>
-                  <th>Date</th><th>Day</th><th>Auto Strike</th><th>Open Spot</th><th>Trades</th><th>Win %</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th>Lock / Lunch</th><th></th>
+                  <th>Date</th><th>Day</th><th>Auto Strike</th><th>Open Spot</th><th>Trades</th><th>Win %</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th>Lock / RO</th><th></th>
                 </tr>
               </thead>
               <tbody>
                 {(expResult.days || []).map((d: any) => {
                   const diag = d.diagnostics;
                   const lockTxt = diag?.stoppedBy && diag.stoppedBy !== "NONE" ? diag.stoppedBy.replace("_LOCK", "").replace("CONSECUTIVE_LOSS", "STREAK") : "—";
-                  const lunchTxt = diag
-                    ? diag.skipLunchChop
-                      ? `${diag.lunchSignalsBlocked || 0} blk`
-                      : `${diag.lunchTradesTaken || 0} taken`
+                  const roTxt = diag
+                    ? diag.enableRollover
+                      ? `${diag.rolloversCount || 0}/${diag.maxRolloversPerDay}`
+                      : "OFF"
                     : "—";
                   return (
                   <React.Fragment key={d.date}>
@@ -955,7 +990,7 @@ export default function NiftyScalper({
                       <td className={d.metrics.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(d.metrics.netPnlInr)}</td>
                       <td>{d.metrics.profitFactor}</td>
                       <td>{money(d.metrics.maxDrawdownInr)}</td>
-                      <td className="scalper-diag-cell" title={diag?.stoppedReason || ""}>{lockTxt} · L:{lunchTxt}</td>
+                      <td className="scalper-diag-cell" title={diag?.stoppedReason || ""}>{lockTxt} · RO:{roTxt}</td>
                       <td style={{ color: "#7ef0be", fontSize: "9.5px" }}>{expandedDay === d.date ? "Hide" : "Trades"}</td>
                     </tr>
                     {expandedDay === d.date && (
@@ -964,15 +999,16 @@ export default function NiftyScalper({
                           {d.trades?.length ? (
                             <table>
                               <thead>
-                                <tr><th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Net ₹</th><th>Reason</th></tr>
+                                <tr><th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Pattern</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Net ₹</th><th>Reason</th></tr>
                               </thead>
                               <tbody>
                                 {d.trades.map((t: any) => (
                                   <tr key={`${d.date}-${t.index}`}>
                                     <td>{t.index}</td>
                                     <td>{fmtTime(t.entryTime)}</td>
-                                    <td>{t.side}</td>
+                                    <td>{t.side}{t.isRollover ? " · RO" : ""}</td>
                                     <td>{t.triggerType}</td>
+                                    <td>{t.patternTag && t.patternTag !== "NONE" ? t.patternTag : "—"}</td>
                                     <td>₹{t.entryPrice}</td>
                                     <td>₹{t.peakPrice}</td>
                                     <td>₹{t.exitPrice}</td>
@@ -1023,8 +1059,9 @@ export default function NiftyScalper({
             <div className="scalper-diag-line">
               <span>Max Loss cap: <b>−₹{btResult.diagnostics.maxDailyLossInr}</b></span>
               <span>Streak cap: <b>{btResult.diagnostics.maxConsecutiveLosses > 0 ? `${btResult.diagnostics.maxConsecutiveLosses}L` : "OFF"}</b></span>
+              <span>Roll-Over: <b>{btResult.diagnostics.enableRollover ? `${btResult.diagnostics.rolloversCount || 0}/${btResult.diagnostics.maxRolloversPerDay} flips` : "OFF"}</b></span>
+              <span>Patterns: <b>{btResult.diagnostics.usePatterns !== false ? `${btResult.diagnostics.patternTradesCount || 0} tagged` : "OFF"}</b></span>
               <span>Ended by: <b>{btResult.diagnostics.stoppedBy !== "NONE" ? btResult.diagnostics.stoppedBy : "End of session"}</b>{btResult.diagnostics.stoppedReason ? ` (${btResult.diagnostics.stoppedReason})` : ""}</span>
-              <span>Lunch (12:15–13:15): <b>{btResult.diagnostics.skipLunchChop ? `SKIP (${btResult.diagnostics.lunchSignalsBlocked} signal(s) blocked)` : `ON (${btResult.diagnostics.lunchTradesTaken} trade(s) taken)`}</b></span>
             </div>
           )}
           <div className="scalper-kpi-grid">
@@ -1069,7 +1106,7 @@ export default function NiftyScalper({
             <table>
               <thead>
                 <tr>
-                  <th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>Hold</th><th>Exit Reason</th>
+                  <th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Pattern</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>Hold</th><th>Exit Reason</th>
                 </tr>
               </thead>
               <tbody>
@@ -1077,8 +1114,9 @@ export default function NiftyScalper({
                   <tr key={t.index}>
                     <td>{t.index}</td>
                     <td>{fmtTime(t.entryTime)}</td>
-                    <td>{t.side}</td>
+                    <td>{t.side}{t.isRollover ? " · RO" : ""}</td>
                     <td>{t.triggerType}</td>
+                    <td>{t.patternTag && t.patternTag !== "NONE" ? t.patternTag : "—"}</td>
                     <td>₹{t.entryPrice}</td>
                     <td>₹{t.peakPrice}</td>
                     <td>₹{t.exitPrice}</td>
@@ -1090,7 +1128,7 @@ export default function NiftyScalper({
                     <td>{t.exitReason}</td>
                   </tr>
                 ))}
-                {!(btResult.trades?.length) && <tr><td colSpan={13} style={{ color: "#78919b" }}>No qualifying scalp signals found on this date/strike. Try switching 1m/5m or lowering Min Vol Ratio.</td></tr>}
+                {!(btResult.trades?.length) && <tr><td colSpan={14} style={{ color: "#78919b" }}>No qualifying scalp signals found on this date/strike. Try switching 1m/5m or lowering Min Vol Ratio.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1110,7 +1148,7 @@ export default function NiftyScalper({
           const strikeStr = r.params?.strike || (String(r.label || "").match(/\b(2\d{4})\b/)?.[1] ?? "—");
           const ml = Number(c.maxDailyLossInr || 0);
           const streak = c.maxConsecutiveLosses != null ? Number(c.maxConsecutiveLosses) : null;
-          const lunch = c.skipLunchChop === false ? "ON" : c.skipLunchChop === true ? "Skip" : "—";
+          const rollover = c.enableRollover === false ? "OFF" : c.enableRollover === true ? `RO:${c.maxRolloversPerDay ?? 2}` : "—";
           const mode = c.autoTune === true ? "Auto" : c.autoTune === false ? "Manual" : "—";
           const groupKey = isExpiry
             ? `${expiryStr}__${tf}__${daysStr || "3"}`
@@ -1118,7 +1156,7 @@ export default function NiftyScalper({
           const groupTitle = isExpiry
             ? `Expiry ${fmtDateFull(expiryStr)} · ${tf} · Last ${daysStr || "3"}d`
             : `${fmtDateFull(r.keyDate || expiryStr)} · ${tf}`;
-          return { tf, lots, strikeStr, ml, streak, lunch, mode, groupKey, groupTitle };
+          return { tf, lots, strikeStr, ml, streak, rollover, mode, groupKey, groupTitle };
         };
 
         const groupMap = new Map<string, { title: string; items: Array<{ r: any; meta: ReturnType<typeof parseMeta> }> }>();
@@ -1211,7 +1249,7 @@ export default function NiftyScalper({
                             <th>Lots</th>
                             <th>Max Loss</th>
                             <th>Streak</th>
-                            <th>Lunch</th>
+                            <th>Rollover</th>
                             <th>Mode</th>
                             <th>Trades</th>
                             <th>Net P&amp;L</th>
@@ -1247,8 +1285,8 @@ export default function NiftyScalper({
                                 <td>{meta.ml > 0 ? money(meta.ml) : "—"}</td>
                                 <td>{meta.streak === null ? "—" : meta.streak === 0 ? "OFF" : `${meta.streak}L`}</td>
                                 <td>
-                                  <span className={`scalper-tag${meta.lunch === "ON" ? " is-amber" : ""}`}>
-                                    {meta.lunch}
+                                  <span className={`scalper-tag${meta.rollover !== "OFF" && meta.rollover !== "—" ? " is-mint" : ""}`}>
+                                    {meta.rollover}
                                   </span>
                                 </td>
                                 <td>
