@@ -191,3 +191,43 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
   .live-pos-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .live-target-chips{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* === Ultra-Compact Above-the-Fold Live Cockpit === */
+.live-monitor-panel.is-focus-mode{padding:12px 14px!important}
+.live-monitor-panel.is-focus-mode .live-timeline-panel{padding:0!important;border:0!important;background:transparent!important}
+.live-cockpit-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 10px;margin:0 0 10px;border:1px solid #24404b;border-radius:8px;background:linear-gradient(120deg,#0c1f29,#091720)}
+.live-cockpit-left,.live-cockpit-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.live-cockpit-market{padding:2px 7px;border-radius:4px;background:#12342c;border:1px solid #2c6252;color:#7ef0be;font:700 9px 'DM Mono',monospace;letter-spacing:.6px}
+.live-cockpit-contract{font:700 12.5px 'DM Mono',monospace;color:#eef8f6;white-space:nowrap}
+.live-cockpit-meta{padding:2px 7px;border-radius:4px;background:#08141c;border:1px solid #1e3540;font:500 10px 'DM Mono',monospace;color:#8faab4;white-space:nowrap}
+.live-cockpit-meta b{color:#dfeceb}
+.live-cockpit-date{font:500 9.5px 'DM Mono',monospace;color:#7f9aa5;padding:0 4px}
+.live-cockpit-right .secondary-button.compact{min-height:26px;padding:0 9px;font-size:10px}
+.live-inline-toast{margin:0 0 8px;padding:5px 10px;border-radius:6px;border:1px solid #285044;background:#0c231d;color:#9fe3c8;font-size:10.5px}
+.live-urgent-banner{margin:0 0 8px!important;padding:7px 10px!important;font-size:11px!important}
+.live-muted-inline{margin:0 0 8px;font-size:11px}
+
+.live-monitor-panel.is-focus-mode .live-tracker-card{margin:0 0 12px;padding:13px 15px;gap:11px}
+.live-monitor-panel.is-focus-mode .live-next-move{padding:9px 12px}
+.live-monitor-panel.is-focus-mode .live-next-move p{font-size:13.5px}
+.live-monitor-panel.is-focus-mode .live-leg-box{padding:11px 14px;gap:4px}
+.live-monitor-panel.is-focus-mode .live-leg-top .tick-fresh,.live-monitor-panel.is-focus-mode .live-leg-top .tick-stale{font-size:26px;letter-spacing:-.6px}
+.live-monitor-panel.is-focus-mode .live-leg-levels{font-size:10.5px;gap:3px 14px}
+.live-monitor-panel.is-focus-mode .live-target-chips{grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:6px}
+.live-monitor-panel.is-focus-mode .live-target-ladder{padding:9px 11px;gap:6px}
+.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+@media(max-width:1100px){.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.live-monitor-panel.is-focus-mode .live-pos-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.live-monitor-panel.is-focus-mode .live-timeline-lower-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-top:0;align-items:start}
+@media(max-width:1280px){.live-monitor-panel.is-focus-mode .live-timeline-lower-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.live-monitor-panel.is-focus-mode .live-timeline-lower-grid{grid-template-columns:1fr}}
+.live-secondary-card{padding:11px 13px;border:1px solid #1e343e;border-radius:8px;background:#08141c;min-width:0}
+.live-broker-card .live-plan-state.compact{margin:0 0 6px;padding:6px 8px;font-size:10.5px;line-height:1.4}
+.live-broker-card .live-broker-sync-message{margin:0 0 6px;padding:5px 8px;font-size:10px;line-height:1.4}
+.live-broker-card .live-broker-orders-disclosure{margin:0}
+.live-timeline-lower-grid .monitor-checks,.live-candle-events-block{padding:11px 13px}
+.live-timeline-lower-grid .monitor-checks strong{font-size:11px}
+.live-timeline-lower-grid .monitor-checks p{font-size:10.5px}
+.live-monitor-columns:not(.is-collapsed) .live-tracker-card{margin-top:8px}
+.live-monitor-columns:not(.is-collapsed) .live-timeline-lower-grid{grid-template-columns:1fr;gap:8px;margin-top:8px}

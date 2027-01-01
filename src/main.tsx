@@ -1814,88 +1814,143 @@ function ReadOnlyMonitor({
     : executionPlan?.state === "POSITION_PROTECTED" || isLiveActive
       ? "tone-active"
       : "tone-idle";
-  const filledTargetsCount = levels.targets.filter((v) => v !== "" && v != null).length;
-  const targetSummary = levels.targets
-    .map((value, idx) => (value !== "" && value != null ? `T${idx + 1} ₹${value}` : null))
-    .filter(Boolean);
-  return (
-    <section className={`panel disabled-panel live-monitor-panel${inputsCollapsed ? " is-focus-mode" : ""}`}>
-      <div className="live-page-header">
-        <div>
-          <div className="eyebrow">{market} LIVE STRATEGY</div>
-          <h2>
-            {market === "NIFTY"
-              ? inputsCollapsed
-                ? "Live order cockpit"
-                : "Contract, levels and automatic orders"
-              : inputsCollapsed
-                ? "Live signal cockpit"
-                : "Contract, levels and live signals"}
-          </h2>
-        </div>
-        <div className="live-page-header-actions">
-          <div className="live-date-chip">
-            <span>Trading date · IST</span>
-            <b>{todayIST()}</b>
-          </div>
-          <span className={`live-state-pill ${statusTone}`}>
-            <i className={`dot${isLiveActive ? "" : " muted"}`} />
-            {activeStatusLabel}
-          </span>
+  const hasUrgentAlert =
+    Boolean(ordersError) ||
+    needsReview ||
+    executionPlan?.state === "EXECUTION_ERROR";
+  const brokerOrdersCard = (
+    <div className="live-secondary-card live-broker-card">
+      <div className="live-section-subhead">
+        <span>SAHI broker orders</span>
+        {market === "NIFTY" && (
           <button
             type="button"
-            className="secondary-button compact live-collapse-toggle"
-            onClick={() => setCollapsedPersisted(!inputsCollapsed)}
-            aria-expanded={!inputsCollapsed}
+            className="secondary-button compact"
+            onClick={syncBrokerOrders}
+            disabled={
+              syncBusy ||
+              !selected ||
+              !armStatus?.arm?.armed ||
+              !armStatus?.orderWriteApiEnabled
+            }
           >
-            {inputsCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-            <span>{inputsCollapsed ? "Edit levels" : "Hide inputs · Full tracker"}</span>
+            {syncBusy ? "Syncing…" : "Sync SAHI"}
           </button>
-        </div>
+        )}
       </div>
-
-      {inputsCollapsed && (
-        <div className="live-summary-strip" role="region" aria-label="Saved daily strategy summary">
-          <div className="live-summary-items">
-            <div className="live-summary-chip is-contract">
-              <span>Contract</span>
-              <b>
-                {monitored
-                  ? `${expiry || "—"} · ${monitored.strike ?? strike ?? "—"}`
-                  : expiry && strike
-                    ? `${expiry} · ${strike}`
-                    : "Not selected"}
-              </b>
-              {monitored && (
-                <small>
-                  {monitored.CE.symbol} / {monitored.PE.symbol}
-                </small>
-              )}
-            </div>
-            <div className="live-summary-chip">
-              <span>High / Low</span>
-              <b>
-                {levels.high !== "" ? `₹${levels.high}` : "—"} / {levels.low !== "" ? `₹${levels.low}` : "—"}
-              </b>
-            </div>
-            <div className="live-summary-chip">
-              <span>Lots · Qty</span>
-              <b>
-                {lots} lot{lots === 1 ? "" : "s"} · {lots * UNITS_PER_LOT[market]}
-              </b>
-            </div>
-            <div className="live-summary-chip is-targets">
-              <span>Targets ({filledTargetsCount})</span>
-              <div className="live-summary-targets">
-                {targetSummary.length ? (
-                  targetSummary.map((item) => <span key={item}>{item}</span>)
-                ) : (
-                  <small>Enter levels via Edit levels</small>
+      {market === "NIFTY" && executionPlan?.message && (
+        <p className={executionPlan.state === "EXECUTION_ERROR" ? "inline-error live-plan-state" : "live-plan-state compact"}>
+          {executionPlan.state === "EXECUTION_ERROR" ? "Order check: " : ""}
+          {executionPlan.message}
+        </p>
+      )}
+      {syncMessage && market === "NIFTY" && (
+        <p className="live-broker-sync-message">{syncMessage}</p>
+      )}
+      {ordersError && (
+        <div className="inline-error">
+          Could not load SAHI order book: {ordersError}
+        </div>
+      )}
+      <details className="live-broker-orders-disclosure">
+        <summary>
+          <span>BUY/SELL order history</span>
+          <span>{ordersError || (needsReview && !matchingOrders.length) ? "Unverified" : matchingOrders.length + " orders"}</span>
+        </summary>
+        <div className="live-broker-orders-scroll">
+          <div className="live-broker-order-list">
+            <b>Recent orders</b>
+            {matchingOrders.length
+              ? matchingOrders
+                  .slice()
+                  .sort(
+                    (a, b) =>
+                      Number(b.last_modified_at || b.created_at || 0) -
+                      Number(a.last_modified_at || a.created_at || 0),
+                  )
+                  .slice(0, 12)
+                  .map((order) => (
+                    <div
+                      className="live-broker-order"
+                      key={String(order.order_id)}
+                    >
+                      <time>
+                        {order.created_at
+                          ? new Date(order.created_at).toLocaleTimeString(
+                              "en-IN",
+                              {
+                                timeZone: "Asia/Kolkata",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            )
+                          : "—"}
+                      </time>
+                      <b>
+                        {order.txn_type === "B"
+                          ? "BUY"
+                          : order.txn_type === "S"
+                            ? "SELL"
+                            : order.txn_type || "ORDER"}{" "}
+                        · {order.status || "—"}
+                      </b>
+                      <span>
+                        {order.symbol || order.trading_symbol} · ID {order.order_id || "—"} ·{" "}
+                        {order.order_type || order.type || "—"} ·{" "}
+                        {Number(order.filled_qty || 0)}/
+                        {Number(order.qty || 0)} filled · avg{" "}
+                        {order.avg_price
+                          ? money(Number(order.avg_price) / 100)
+                          : "—"}{" "}
+                        · limit{" "}
+                        {order.price
+                          ? money(Number(order.price) / 100)
+                          : "—"}{" "}
+                        · trigger{" "}
+                        {order.trigger_price
+                          ? money(Number(order.trigger_price) / 100)
+                          : "—"}
+                      </span>
+                    </div>
+                  ))
+              : !ordersError && (
+                  <p className="live-timeline-empty">
+                    {needsReview ? "Verify the position and pending exits directly in SAHI. Automatic trailing is unconfirmed." : monitored
+                      ? "No SAHI orders for this selected contract today."
+                      : "Select a contract to load its orders."}
+                  </p>
                 )}
-              </div>
-            </div>
           </div>
-          <div className="live-summary-actions">
+        </div>
+      </details>
+    </div>
+  );
+  return (
+    <section className={`panel disabled-panel live-monitor-panel${inputsCollapsed ? " is-focus-mode" : ""}`}>
+      {inputsCollapsed ? (
+        <div className="live-cockpit-bar" role="region" aria-label="Live cockpit summary and controls">
+          <div className="live-cockpit-left">
+            <span className="live-cockpit-market">{market}</span>
+            <b className="live-cockpit-contract">
+              {monitored
+                ? `${expiry || "—"} · ${monitored.strike ?? strike ?? "—"}`
+                : expiry && strike
+                  ? `${expiry} · ${strike}`
+                  : "Not selected"}
+            </b>
+            <span className="live-cockpit-meta">
+              H <b>{levels.high !== "" ? `₹${levels.high}` : "—"}</b> · L <b>{levels.low !== "" ? `₹${levels.low}` : "—"}</b>
+            </span>
+            <span className="live-cockpit-meta">
+              <b>{lots}L</b> · {lots * UNITS_PER_LOT[market]} qty
+            </span>
+            <span className={`live-state-pill compact ${statusTone}`}>
+              <i className={`dot${isLiveActive ? "" : " muted"}`} />
+              {activeStatusLabel}
+            </span>
+          </div>
+          <div className="live-cockpit-right">
+            <span className="live-cockpit-date">{todayIST()} IST</span>
             {market === "NIFTY" && (
               <button
                 type="button"
@@ -1911,16 +1966,6 @@ function ReadOnlyMonitor({
                 {syncBusy ? "Syncing…" : "Sync SAHI"}
               </button>
             )}
-            {market === "NIFTY" && armStatus?.arm?.armed && (
-              <button
-                type="button"
-                className="secondary-button compact live-disarm-compact"
-                onClick={disarmAutomaticExecution}
-                disabled={armBusy}
-              >
-                Disarm
-              </button>
-            )}
             {market === "GOLDM" && (
               <button
                 type="button"
@@ -1931,9 +1976,61 @@ function ReadOnlyMonitor({
                 {goldmMonitoring ? "Stop monitor" : "Start monitor"}
               </button>
             )}
+            <button
+              type="button"
+              className="secondary-button compact live-collapse-toggle"
+              onClick={() => setCollapsedPersisted(false)}
+              aria-expanded={false}
+            >
+              <PanelLeftOpen size={13} />
+              <span>Edit levels</span>
+            </button>
+            {market === "NIFTY" && armStatus?.arm?.armed && (
+              <button
+                type="button"
+                className="secondary-button compact live-disarm-compact"
+                onClick={disarmAutomaticExecution}
+                disabled={armBusy}
+              >
+                Disarm
+              </button>
+            )}
           </div>
-          {armMessage && <div className="live-summary-message">{armMessage}</div>}
         </div>
+      ) : (
+        <div className="live-page-header">
+          <div>
+            <div className="eyebrow">{market} LIVE STRATEGY</div>
+            <h2>
+              {market === "NIFTY"
+                ? "Contract, levels and automatic orders"
+                : "Contract, levels and live signals"}
+            </h2>
+          </div>
+          <div className="live-page-header-actions">
+            <div className="live-date-chip">
+              <span>Trading date · IST</span>
+              <b>{todayIST()}</b>
+            </div>
+            <span className={`live-state-pill ${statusTone}`}>
+              <i className={`dot${isLiveActive ? "" : " muted"}`} />
+              {activeStatusLabel}
+            </span>
+            <button
+              type="button"
+              className="secondary-button compact live-collapse-toggle"
+              onClick={() => setCollapsedPersisted(true)}
+              aria-expanded={true}
+            >
+              <PanelLeftClose size={14} />
+              <span>Hide inputs · Full tracker</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {inputsCollapsed && armMessage && (
+        <div className="live-inline-toast">{armMessage}</div>
       )}
 
       <div className={`live-monitor-columns${inputsCollapsed ? " is-collapsed" : ""}`}>
@@ -2149,161 +2246,60 @@ function ReadOnlyMonitor({
           </div>
         </div>
         <aside className="live-timeline-panel">
-          <div className="live-timeline-top">
-            <div>
-              <div className="eyebrow">
-                {market === "NIFTY"
-                  ? "LIVE ORDER TIMELINE"
-                  : "LIVE SIGNAL TIMELINE"}
+          {!inputsCollapsed && (
+            <div className="live-timeline-top">
+              <div>
+                <div className="eyebrow">
+                  {market === "NIFTY"
+                    ? "LIVE ORDER TIMELINE"
+                    : "LIVE SIGNAL TIMELINE"}
+                </div>
+                <div className="live-timeline-heading">
+                  <h3>
+                    {market} {market === "NIFTY" ? "orders" : "signals"}
+                  </h3>
+                  {market === "NIFTY" && executionPlan && monitored && (
+                    <span className="live-monitoring-tag">
+                      {monitored.CE.symbol} / {monitored.PE.symbol}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="live-timeline-heading">
-                <h3>
-                  {market} {market === "NIFTY" ? "orders" : "signals"}
-                </h3>
-                {market === "NIFTY" && executionPlan && monitored && (
-                  <span className="live-monitoring-tag">
-                    {monitored.CE.symbol} / {monitored.PE.symbol}
-                  </span>
-                )}
+              <div className="live-timeline-status">
+                <span className={`live-state-pill compact ${statusTone}`}>
+                  {activeStatusLabel}
+                </span>
+                <time>
+                  Updated{" "}
+                  {lastUpdated
+                    ? new Date(lastUpdated).toLocaleTimeString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })
+                    : "—"}
+                </time>
               </div>
             </div>
-            <div className="live-timeline-status">
-              <span className={`live-state-pill compact ${statusTone}`}>
-                {activeStatusLabel}
-              </span>
-              <time>
-                Updated{" "}
-                {lastUpdated
-                  ? new Date(lastUpdated).toLocaleTimeString("en-IN", {
-                      timeZone: "Asia/Kolkata",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                    })
-                  : "—"}
-              </time>
+          )}
+          {hasUrgentAlert && (
+            <div className="inline-error live-urgent-banner" role="alert">
+              {ordersError
+                ? `SAHI order book error: ${ordersError}`
+                : executionPlan?.message || "Action required — verify position and orders in SAHI."}
             </div>
-          </div>
-          {market === "NIFTY" && executionPlan && (
-            <p
-              className={
-                executionPlan.state === "EXECUTION_ERROR"
-                  ? "inline-error live-plan-state"
-                  : "live-plan-state"
-              }
-            >
-              {executionPlan.state === "EXECUTION_ERROR" ? "Order check: " : ""}
-              {executionPlan.message}
-            </p>
           )}
           {market === "NIFTY" && !executionPlan && (
-            <p className="muted-copy">
-              Arm the plan to start automatic SAHI order handling. Strategy
-              events appear here as today’s candles arrive.
+            <p className="muted-copy live-muted-inline">
+              Arm the plan to start automatic SAHI order handling. Strategy events appear here as today’s candles arrive.
             </p>
           )}
           {market === "GOLDM" && (
-            <p className="muted-copy">
+            <p className="muted-copy live-muted-inline">
               Signals use the shared strategy; orders are manual in SAHI.
             </p>
           )}
-          {ordersError && (
-            <div className="inline-error">
-              Could not load SAHI order book: {ordersError}
-            </div>
-          )}
-          <div className="live-broker-orders-toolbar">
-            <span>SAHI broker orders · selected contract</span>
-            {market === "NIFTY" && (
-              <button
-                type="button"
-                className="secondary-button compact"
-                onClick={syncBrokerOrders}
-                disabled={
-                  syncBusy ||
-                  !selected ||
-                  !armStatus?.arm?.armed ||
-                  !armStatus?.orderWriteApiEnabled
-                }
-              >
-                {syncBusy ? "Syncing…" : "Sync SAHI orders"}
-              </button>
-            )}
-          </div>
-          {syncMessage && market === "NIFTY" && (
-            <p className="live-broker-sync-message">{syncMessage}</p>
-          )}
-          <details className="live-broker-orders-disclosure">
-            <summary>
-              <span>BUY/SELL order history</span>
-              <span>{ordersError || (needsReview && !matchingOrders.length) ? "Unverified" : matchingOrders.length + " orders"}</span>
-            </summary>
-            <div className="live-broker-orders-scroll">
-              <div className="live-broker-order-list">
-                <b>Recent orders</b>
-                {matchingOrders.length
-                  ? matchingOrders
-                      .slice()
-                      .sort(
-                        (a, b) =>
-                          Number(b.last_modified_at || b.created_at || 0) -
-                          Number(a.last_modified_at || a.created_at || 0),
-                      )
-                      .slice(0, 12)
-                      .map((order) => (
-                        <div
-                          className="live-broker-order"
-                          key={String(order.order_id)}
-                        >
-                          <time>
-                            {order.created_at
-                              ? new Date(order.created_at).toLocaleTimeString(
-                                  "en-IN",
-                                  {
-                                    timeZone: "Asia/Kolkata",
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  },
-                                )
-                              : "—"}
-                          </time>
-                          <b>
-                            {order.txn_type === "B"
-                              ? "BUY"
-                              : order.txn_type === "S"
-                                ? "SELL"
-                                : order.txn_type || "ORDER"}{" "}
-                            · {order.status || "—"}
-                          </b>
-                          <span>
-                            {order.symbol || order.trading_symbol} · ID {order.order_id || "—"} ·{" "}
-                            {order.order_type || order.type || "—"} ·{" "}
-                            {Number(order.filled_qty || 0)}/
-                            {Number(order.qty || 0)} filled · avg{" "}
-                            {order.avg_price
-                              ? money(Number(order.avg_price) / 100)
-                              : "—"}{" "}
-                            · limit{" "}
-                            {order.price
-                              ? money(Number(order.price) / 100)
-                              : "—"}{" "}
-                            · trigger{" "}
-                            {order.trigger_price
-                              ? money(Number(order.trigger_price) / 100)
-                              : "—"}
-                          </span>
-                        </div>
-                      ))
-                  : !ordersError && (
-                      <p className="live-timeline-empty">
-                        {needsReview ? "Verify the position and pending exits directly in SAHI. Automatic trailing is unconfirmed." : monitored
-                          ? "No SAHI orders for this selected contract today."
-                          : "Select a contract to load its orders."}
-                      </p>
-                    )}
-              </div>
-            </div>
-          </details>
           <div className="live-timeline-events-scroll">
             {market === "NIFTY" && executionPlan?.liveTracking && (() => {
               const lt = executionPlan.liveTracking;
@@ -2449,6 +2445,7 @@ function ReadOnlyMonitor({
               );
             })()}
             <div className="live-timeline-lower-grid">
+            {brokerOrdersCard}
             {market === "NIFTY" && executionPlan && (
               <div className="monitor-checks">
                 <strong className={overdue || !lastPoll ? "check-warning" : ""} role="status">
