@@ -47,6 +47,8 @@ const DEFAULT_CFG = {
   profitFloorPct: 0.5,
   roundTripChargesPerTradeInr: 75,
   skipLunchChop: true,
+  useParentIndex: true,
+  parentFlipPts: 15,
 };
 
 export default function NiftyScalper({
@@ -63,6 +65,8 @@ export default function NiftyScalper({
   const [strike, setStrike] = useState("");
   const [cfg, setCfg] = useState<any>(DEFAULT_CFG);
   const [armKey, setArmKey] = useState("");
+  const [dynamicStrike, setDynamicStrike] = useState(true);
+  const [recommendation, setRecommendation] = useState<any>(null);
   const [liveStatus, setLiveStatus] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -127,9 +131,24 @@ export default function NiftyScalper({
 
   const setField = (k: string, v: any) => setCfg((prev: any) => ({ ...prev, [k]: v }));
 
+  useEffect(() => {
+    if (tab !== "live" || !dynamicStrike || liveStatus?.armed || !expiry) return;
+    let active = true;
+    request(`/api/scalper/recommend?expiry=${encodeURIComponent(expiry)}`)
+      .then((rec) => {
+        if (active) setRecommendation(rec);
+      })
+      .catch(() => {
+        if (active) setRecommendation(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, dynamicStrike, liveStatus?.armed, expiry]);
+
   const armLiveScalper = async () => {
-    if (!selectedContract) {
-      setErr("Select a NIFTY expiry and strike first.");
+    if (!dynamicStrike && !selectedContract) {
+      setErr("Select a NIFTY expiry and strike first, or enable Dynamic Greeks selection.");
       return;
     }
     if (!liveStatus?.globalArmed && !armKey) {
@@ -143,11 +162,21 @@ export default function NiftyScalper({
       const body = await request("/api/scalper/arm", {
         method: "POST",
         headers: csrfHeaders(),
-        body: JSON.stringify({ key: armKey, contract: selectedContract, config: cfg }),
+        body: JSON.stringify({
+          key: armKey,
+          expiry,
+          dynamicStrike,
+          contract: dynamicStrike ? null : selectedContract,
+          config: cfg,
+        }),
       });
       setLiveStatus(body);
       setArmKey("");
-      setMsg("LIVE Scalper armed. Real SAHI orders enabled with hard SL-LMT protection.");
+      setMsg(
+        body.strikeSelection
+          ? `LIVE Scalper armed on auto-selected strike ${body.strikeSelection.strike} (score ${body.strikeSelection.score} · ${body.strikeSelection.reason})${body.strikeSelection.skippedV1?.length ? ` · skipped V1 strike(s): ${body.strikeSelection.skippedV1.join(", ")}` : ""}.`
+          : "LIVE Scalper armed. Real SAHI orders enabled with hard SL-LMT protection.",
+      );
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -182,6 +211,29 @@ export default function NiftyScalper({
       });
       setLiveStatus(body.status);
       setMsg("Emergency exit submitted.");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const syncScalperOrders = async () => {
+    if (!selectedContract) {
+      setErr("Select a NIFTY expiry and strike first.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const body = await request("/api/scalper/sync", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ contract: selectedContract }),
+      });
+      if (body.status) setLiveStatus(body.status);
+      setMsg(body.message || "Scalper synced with SAHI.");
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -265,6 +317,17 @@ export default function NiftyScalper({
               EXIT NOW
             </button>
           )}
+          {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
+        <div className="scalper-notice">
+          Recommended strike: <b>{recommendation.selected.strike}</b> (score {recommendation.selected.score} · {recommendation.selected.reason})
+          {recommendation.skippedV1?.length ? ` · Skipping V1-armed strike(s): ${recommendation.skippedV1.join(", ")}` : ""}
+        </div>
+      )}
+      {tab === "live" && (
+            <button type="button" className="scalper-btn-secondary" disabled={busy || !selectedContract} onClick={syncScalperOrders}>
+              {busy ? "Working…" : "Sync SAHI"}
+            </button>
+          )}
           {liveStatus?.armed && (
             <button type="button" className="scalper-btn-secondary" disabled={busy} onClick={disarmLiveScalper}>
               Disarm
@@ -301,8 +364,8 @@ export default function NiftyScalper({
           </label>
           <label>
             Strike
-            <select value={strike} onChange={(e) => setStrike(e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
-              <option value="">Select strike</option>
+            <select value={strike} onChange={(e) => setStrike(e.target.value)} disabled={tab === "live" && (liveStatus?.armed || dynamicStrike)}>
+              <option value="">{tab === "live" && dynamicStrike ? (recommendation?.selected ? `Auto: ${recommendation.selected.strike} (score ${recommendation.selected.score})` : "Auto (best by Greeks)") : "Select strike"}</option>
               {strikeOptions.map((item: any) => (
                 <option key={item.strike} value={item.strike}>
                   {win.rows.length ? strikeLabel(item, win) : item.strike}
@@ -357,10 +420,24 @@ export default function NiftyScalper({
             Charges / Trade ₹
             <input type="number" step="5" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
           </label>
+          <label>
+            Parent Flip (pts)
+            <input type="number" step="1" min={5} max={100} value={cfg.parentFlipPts} onChange={(e) => setField("parentFlipPts", Number(e.target.value))} />
+          </label>
           <label className="scalper-check-label">
             <input type="checkbox" checked={cfg.skipLunchChop} onChange={(e) => setField("skipLunchChop", e.target.checked)} />
             Skip lunch chop (12:15–13:15)
           </label>
+          <label className="scalper-check-label">
+            <input type="checkbox" checked={cfg.useParentIndex} onChange={(e) => setField("useParentIndex", e.target.checked)} />
+            Parent NIFTY Spot filter
+          </label>
+          {tab === "live" && (
+            <label className="scalper-check-label">
+              <input type="checkbox" checked={dynamicStrike} disabled={liveStatus?.armed} onChange={(e) => setDynamicStrike(e.target.checked)} />
+              Auto strike by Greeks (skip V1)
+            </label>
+          )}
         </div>
 
         {tab === "live" ? (
@@ -373,12 +450,14 @@ export default function NiftyScalper({
             )}
             <div className="scalper-actions">
               {!liveStatus?.armed ? (
-                <button type="button" className="scalper-btn-arm" disabled={busy || !selectedContract} onClick={armLiveScalper}>
-                  {busy ? "Arming…" : "Arm Live Scalper (Real SAHI Orders)"}
+                <button type="button" className="scalper-btn-arm" disabled={busy || (!dynamicStrike && !selectedContract)} onClick={armLiveScalper}>
+                  {busy ? "Arming…" : dynamicStrike ? "Auto-Pick Strike & Arm Live Scalper" : "Arm Live Scalper (Real SAHI Orders)"}
                 </button>
               ) : (
                 <small style={{ color: "#8cdbb9", fontFamily: "'DM Mono', monospace" }}>
-                  Last poll: {fmtTime(liveStatus?.lastPollAt)} IST · Separate from V1 (same-strike lock active)
+                  Last poll: {fmtTime(liveStatus?.lastPollAt)} IST
+                  {liveStatus?.strikeSelection ? ` · Auto ${liveStatus.strikeSelection.strike} (score ${liveStatus.strikeSelection.score})` : ""}
+                  {" · V1 conflict guard ON"}
                 </small>
               )}
             </div>
@@ -395,6 +474,12 @@ export default function NiftyScalper({
         )}
       </div>
 
+      {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
+        <div className="scalper-notice">
+          Recommended strike: <b>{recommendation.selected.strike}</b> (score {recommendation.selected.score} · {recommendation.selected.reason})
+          {recommendation.skippedV1?.length ? ` · Skipping V1-armed strike(s): ${recommendation.skippedV1.join(", ")}` : ""}
+        </div>
+      )}
       {tab === "live" && (
         <>
           {pos && (
@@ -434,6 +519,24 @@ export default function NiftyScalper({
               <small>{liveStatus?.consecutiveLosses || 0} consec loss(es)</small>
             </div>
           </div>
+
+          {liveStatus?.parentInfo && (
+            <div className={`scalper-parent-bar is-${String(liveStatus.parentInfo.bias || "neutral").toLowerCase()}`}>
+              <div className="scalper-parent-left">
+                <span className="scalper-parent-label">PARENT NIFTY SPOT</span>
+                <b className="scalper-parent-bias">{liveStatus.parentInfo.bias}</b>
+                <span className="scalper-parent-meta">
+                  LTP {liveStatus.parentInfo.ltpPaise ? `₹${(liveStatus.parentInfo.ltpPaise / 100).toFixed(1)}` : "—"} · EMA9 {liveStatus.parentInfo.ema9Paise ? `₹${(liveStatus.parentInfo.ema9Paise / 100).toFixed(1)}` : "—"}
+                </span>
+              </div>
+              <span className="scalper-parent-range">
+                {liveStatus.parentInfo.priorLowPaise && liveStatus.parentInfo.priorHighPaise
+                  ? `3-bar range: ₹${(liveStatus.parentInfo.priorLowPaise / 100).toFixed(1)} – ₹${(liveStatus.parentInfo.priorHighPaise / 100).toFixed(1)}`
+                  : liveStatus.parentInfo.reason}
+                {cfg.useParentIndex ? ` · Flip exit ≥ ${cfg.parentFlipPts} pts` : " · Filter OFF"}
+              </span>
+            </div>
+          )}
 
           <div className="scalper-leg-grid">
             {(["CE", "PE"] as const).map((side) => {

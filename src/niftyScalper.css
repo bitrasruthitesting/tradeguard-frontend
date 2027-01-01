@@ -147,3 +147,18 @@
 .scalper-pnl-neg { color: #ff7878 !important; font-weight: 700; }
 .scalper-notice { padding: 8px 11px; border-radius: 7px; border: 1px solid #285245; background: #0d241e; color: #a0e5ca; font-size: 11px; }
 .scalper-err { padding: 8px 11px; border-radius: 7px; border: 1px solid #7d3f39; background: #2b1615; color: #ff9d96; font-size: 11px; }
+
+.scalper-parent-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 13px; border-radius: 8px; border: 1px solid #24404b; background: #08151d;
+  font: 500 10.5px 'DM Mono', monospace; color: #b5cbd3;
+}
+.scalper-parent-bar.is-bullish { border-color: #2f8262; background: linear-gradient(90deg, #0d2a20, #08151d); }
+.scalper-parent-bar.is-bearish { border-color: #8e3b3b; background: linear-gradient(90deg, #2a1315, #08151d); }
+.scalper-parent-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.scalper-parent-label { font-size: 9px; letter-spacing: .6px; color: #7e9ca7; }
+.scalper-parent-bias { padding: 2px 8px; border-radius: 999px; font-size: 9.5px; letter-spacing: .5px; background: #142a34; color: #d8e9ef; }
+.scalper-parent-bar.is-bullish .scalper-parent-bias { background: #133c2e; color: #6df7ba; }
+.scalper-parent-bar.is-bearish .scalper-parent-bias { background: #3f191b; color: #ff8585; }
+.scalper-parent-meta { color: #e2f0ef; }
+.scalper-parent-range { color: #8fa9b4; font-size: 10px; }
