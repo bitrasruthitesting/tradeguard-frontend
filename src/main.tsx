@@ -590,6 +590,8 @@ function MarketBacktest({
         </div>
         <span className="mode-tag">NO BROKER ORDERS</span>
       </div>
+      <div className="bt-split-layout">
+        <div className="bt-inputs-col">
       <form onSubmit={run}>
         <div className="form-grid">
           <label>
@@ -967,14 +969,31 @@ function MarketBacktest({
           {busy ? "Running replay…" : `Run ${market} paper backtest`}
         </button>
       </form>
-      {result && (
-        <div className="result-wrap">
+        </div>
+        <aside className="bt-timeline-panel">
+          <div className="eyebrow">BACKTEST TIMELINE</div>
+          <div className="live-timeline-heading">
+            <h3>{market} replay results</h3>
+            <div className="live-timeline-status">
+              <span className={`live-state-pill compact ${result ? (result.metrics.netPnlInr >= 0 ? "tone-active" : "tone-warn") : "tone-idle"}`}>
+                {busy ? "RUNNING" : result ? `${result.metrics.trades} TRADES` : "READY"}
+              </span>
+            </div>
+          </div>
+          {!result ? (
+            <div className="bt-empty-timeline">
+              <p>{busy ? "Fetching SAHI candles and replaying the strategy…" : `Set your ${market} levels and click “Run ${market} paper backtest” to view P&L metrics and the full event timeline here.`}</p>
+            </div>
+          ) : (
+        <div className="result-wrap bt-result-wrap">
           <div className="result-heading">
             <div>
               <div className="eyebrow">
                 RESULT · {result.date} · {result.candleSize}
               </div>
-              <h3>{money(result.metrics.netPnlInr)} net estimated</h3>
+              <h3 className={result.metrics.netPnlInr >= 0 ? "bt-net-pos" : "bt-net-neg"}>
+                {result.metrics.netPnlInr > 0 ? "+" : ""}{money(result.metrics.netPnlInr)} net estimated
+              </h3>
             </div>
             <span>
               {result.metrics.trades} closed trade
@@ -1029,7 +1048,7 @@ function MarketBacktest({
             Replay timeline{" "}
             <span>{result.events.length} events · oldest first</span>
           </div>
-          <ol className="event-list">
+          <ol className="event-list bt-event-list-scroll">
             {result.events.map((event, index) => (
               <li key={`${event.timestamp}-${index}`}>
                 <time>
@@ -1063,7 +1082,9 @@ function MarketBacktest({
             ))}
           </details>
         </div>
-      )}
+          )}
+        </aside>
+      </div>
     </section>
   );
 }
@@ -1155,27 +1176,11 @@ function App() {
         </div>
         <nav>
           <NavButton
-            id="nifty"
+            id="nifty-v2"
             active={page}
             onClick={navigatePage}
-            icon={<Activity size={17} />}
-            label="Nifty V1"
-          />
-          <NavButton
-            id="scalper"
-            active={page}
-            onClick={navigatePage}
-            icon={<ShieldCheck size={17} />}
-            label="Nifty Scalper"
-          />
-          <NavButton id="nifty-v2" active={page} onClick={navigatePage}
-            icon={<ChartNoAxesCombined size={17} />} label="Nifty V2 Backtest" />
-          <NavButton
-            id="goldm"
-            active={page}
-            onClick={navigatePage}
-            icon={<CircleDollarSign size={17} />}
-            label="GoldM"
+            icon={<ChartNoAxesCombined size={17} />}
+            label="Nifty V2 Backtest"
           />
           <NavButton
             id="journal"
@@ -1223,7 +1228,7 @@ function App() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div>
+          <div className="topbar-title-group">
             <div className="eyebrow">PRIVATE STRATEGY WORKSPACE</div>
             <h1>
               {
@@ -1238,6 +1243,32 @@ function App() {
               }
             </h1>
           </div>
+          <nav className="header-engine-nav" aria-label="Trading desks">
+            <button
+              type="button"
+              className={`header-nav-pill${page === "nifty" ? " active" : ""}`}
+              onClick={() => navigatePage("nifty")}
+            >
+              <Activity size={14} />
+              <span>Nifty V1</span>
+            </button>
+            <button
+              type="button"
+              className={`header-nav-pill${page === "scalper" ? " active" : ""}`}
+              onClick={() => navigatePage("scalper")}
+            >
+              <ShieldCheck size={14} />
+              <span>Nifty Scalper</span>
+            </button>
+            <button
+              type="button"
+              className={`header-nav-pill${page === "goldm" ? " active" : ""}`}
+              onClick={() => navigatePage("goldm")}
+            >
+              <CircleDollarSign size={14} />
+              <span>GoldM</span>
+            </button>
+          </nav>
           {(page === "nifty" || page === "scalper") && (
             <span className="read-only-badge">
               <ShieldCheck size={14} /> DAILY ARM KEY REQUIRED
