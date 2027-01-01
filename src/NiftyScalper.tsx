@@ -58,7 +58,7 @@ export default function NiftyScalper({
   strikeWindow,
   strikeLabel,
 }: Props) {
-  const [tab, setTab] = useState<"live" | "backtest">("live");
+  const [tab, setTab] = useState<"live" | "backtest" | "expiry">("live");
   const [date, setDate] = useState(todayIST());
   const [catalog, setCatalog] = useState<any>(null);
   const [expiry, setExpiry] = useState("");
@@ -73,6 +73,10 @@ export default function NiftyScalper({
   const [err, setErr] = useState("");
   const [btResult, setBtResult] = useState<any>(null);
   const [btBusy, setBtBusy] = useState(false);
+  const [lookbackDays, setLookbackDays] = useState(5);
+  const [expResult, setExpResult] = useState<any>(null);
+  const [expBusy, setExpBusy] = useState(false);
+  const [expandedDay, setExpandedDay] = useState<string>("");
 
   const loadContracts = async (targetDate: string) => {
     try {
@@ -263,6 +267,25 @@ export default function NiftyScalper({
     }
   };
 
+  const runExpiryBacktest = async () => {
+    setExpBusy(true);
+    setErr("");
+    setExpResult(null);
+    setExpandedDay("");
+    try {
+      const res = await request("/api/scalper/backtest-expiry", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify({ expiry: expiry || null, days: lookbackDays, config: cfg }),
+      });
+      setExpResult(res);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setExpBusy(false);
+    }
+  };
+
   const pos = liveStatus?.position;
   const dayNet = Number(liveStatus?.dayNetPnlInr || 0);
   const runNet = Number(pos?.runningPnl?.netPnlInr || 0);
@@ -307,6 +330,9 @@ export default function NiftyScalper({
           <button type="button" className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>
             Scalper Backtest
           </button>
+          <button type="button" className={tab === "expiry" ? "active" : ""} onClick={() => setTab("expiry")}>
+            Expiry Multi-Day
+          </button>
         </div>
         <div className="scalper-actions">
           <span className={`scalper-live-tag${activePhase === "IN_SCALP" ? " is-in-scalp" : liveStatus?.armed ? " is-armed" : ""}`}>
@@ -342,11 +368,19 @@ export default function NiftyScalper({
 
       <div className="scalper-card">
         <div className="scalper-card-head">
-          <h3>{tab === "live" ? "Contract & Scalping Rules" : "Backtest Parameters"}</h3>
+          <h3>
+            {tab === "live"
+              ? "Contract & Scalping Rules"
+              : tab === "expiry"
+                ? "Current Expiry Multi-Day Backtest (Dynamic ATM Strike)"
+                : "Backtest Parameters"}
+          </h3>
           <small>
-            {selectedContract
-              ? `${selectedContract.CE.symbol} / ${selectedContract.PE.symbol} · ${Number(cfg.lots) * 65} qty`
-              : "Select expiry and strike"}
+            {tab === "expiry"
+              ? `Expiry ${expiry || "—"} · auto-picks each day’s opening ATM strike`
+              : selectedContract
+                ? `${selectedContract.CE.symbol} / ${selectedContract.PE.symbol} · ${Number(cfg.lots) * 65} qty`
+                : "Select expiry and strike"}
           </small>
         </div>
         <div className="scalper-form-grid">
@@ -356,23 +390,35 @@ export default function NiftyScalper({
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </label>
           )}
+          {tab === "expiry" && (
+            <label>
+              Past trading days
+              <select value={lookbackDays} onChange={(e) => setLookbackDays(Number(e.target.value))}>
+                <option value={3}>Last 3 weekdays</option>
+                <option value={5}>Last 5 weekdays</option>
+                <option value={7}>Last 7 weekdays</option>
+              </select>
+            </label>
+          )}
           <label>
             Expiry
             <select value={expiry} onChange={(e) => { setExpiry(e.target.value); setStrike(""); }} disabled={tab === "live" && liveStatus?.armed}>
               {(catalog?.expiries || []).map((ex: string) => <option key={ex} value={ex}>{ex}</option>)}
             </select>
           </label>
-          <label>
-            Strike
-            <select value={strike} onChange={(e) => setStrike(e.target.value)} disabled={tab === "live" && (liveStatus?.armed || dynamicStrike)}>
-              <option value="">{tab === "live" && dynamicStrike ? (recommendation?.selected ? `Auto: ${recommendation.selected.strike} (score ${recommendation.selected.score})` : "Auto (best by Greeks)") : "Select strike"}</option>
-              {strikeOptions.map((item: any) => (
-                <option key={item.strike} value={item.strike}>
-                  {win.rows.length ? strikeLabel(item, win) : item.strike}
-                </option>
-              ))}
-            </select>
-          </label>
+          {tab !== "expiry" && (
+            <label>
+              Strike
+              <select value={strike} onChange={(e) => setStrike(e.target.value)} disabled={tab === "live" && (liveStatus?.armed || dynamicStrike)}>
+                <option value="">{tab === "live" && dynamicStrike ? (recommendation?.selected ? `Auto: ${recommendation.selected.strike} (score ${recommendation.selected.score})` : "Auto (best by Greeks)") : "Select strike"}</option>
+                {strikeOptions.map((item: any) => (
+                  <option key={item.strike} value={item.strike}>
+                    {win.rows.length ? strikeLabel(item, win) : item.strike}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Timeframe
             <select value={cfg.candleSize} onChange={(e) => setField("candleSize", e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
@@ -461,6 +507,15 @@ export default function NiftyScalper({
                 </small>
               )}
             </div>
+          </div>
+        ) : tab === "expiry" ? (
+          <div className="scalper-arm-row">
+            <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
+              Runs the exact scalper rules across the last {lookbackDays} weekdays of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (skips holidays / days with no candles).
+            </small>
+            <button type="button" className="scalper-btn-arm" disabled={expBusy || !expiry} onClick={runExpiryBacktest}>
+              {expBusy ? "Running all days…" : "Run Expiry Multi-Day Backtest"}
+            </button>
           </div>
         ) : (
           <div className="scalper-arm-row">
@@ -606,6 +661,140 @@ export default function NiftyScalper({
             </div>
           </div>
         </>
+      )}
+
+      {tab === "expiry" && expResult && (
+        <div className="scalper-card">
+          <div className="scalper-card-head">
+            <h3>Expiry Multi-Day P&amp;L · {expResult.expiry} ({expResult.candleSize})</h3>
+            <small>{expResult.summary.daysWithData} day(s) with data · {expResult.summary.totalTrades} total scalps</small>
+          </div>
+          <div className="scalper-kpi-grid">
+            <div className={`scalper-kpi${expResult.summary.totalNetPnlInr >= 0 ? " is-profit" : " is-loss"}`}>
+              <span>Total Net P&amp;L</span>
+              <b>{signedMoney(expResult.summary.totalNetPnlInr)}</b>
+              <small>Gross {signedMoney(expResult.summary.totalGrossPnlInr)}</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Green / Red Days</span>
+              <b>{expResult.summary.greenDays}W / {expResult.summary.redDays}L</b>
+              <small>{expResult.summary.daysWithData} trading day(s)</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Win Rate</span>
+              <b>{expResult.summary.winRatePct}%</b>
+              <small>{expResult.summary.totalWins}W / {expResult.summary.totalLosses}L trades</small>
+            </div>
+            <div className="scalper-kpi">
+              <span>Profit Factor</span>
+              <b>{expResult.summary.profitFactor}</b>
+              <small>Charges {money(expResult.summary.totalChargesInr)}</small>
+            </div>
+            <div className="scalper-kpi is-profit">
+              <span>Best Day</span>
+              <b>{expResult.summary.bestDay ? signedMoney(expResult.summary.bestDay.netPnlInr) : "—"}</b>
+              <small>{expResult.summary.bestDay ? `${expResult.summary.bestDay.date} · ${expResult.summary.bestDay.strike}` : "—"}</small>
+            </div>
+            <div className="scalper-kpi is-loss">
+              <span>Worst Day</span>
+              <b>{expResult.summary.worstDay ? signedMoney(expResult.summary.worstDay.netPnlInr) : "—"}</b>
+              <small>{expResult.summary.worstDay ? `${expResult.summary.worstDay.date} · ${expResult.summary.worstDay.strike}` : "—"}</small>
+            </div>
+          </div>
+
+          {expResult.days?.length > 0 && (() => {
+            const maxAbs = Math.max(500, ...expResult.days.map((d: any) => Math.abs(d.metrics.netPnlInr)));
+            return (
+              <div className="scalper-day-bars" aria-label="Daily net P&L bars">
+                {expResult.days.map((d: any) => {
+                  const pct = Math.min(100, (Math.abs(d.metrics.netPnlInr) / maxAbs) * 100);
+                  const pos = d.metrics.netPnlInr >= 0;
+                  return (
+                    <button
+                      type="button"
+                      key={d.date}
+                      className={`scalper-day-bar-item${expandedDay === d.date ? " is-selected" : ""}`}
+                      onClick={() => setExpandedDay(expandedDay === d.date ? "" : d.date)}
+                    >
+                      <span className={pos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(d.metrics.netPnlInr)}</span>
+                      <div className="scalper-day-bar-track">
+                        <div className={`scalper-day-bar-fill${pos ? " is-pos" : " is-neg"}`} style={{ height: `${Math.max(8, pct)}%` }} />
+                      </div>
+                      <b>{d.weekday} {d.date.slice(5)}</b>
+                      <small>{d.selectedStrike} · {d.metrics.trades}T</small>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th><th>Day</th><th>Auto Strike</th><th>Open Spot</th><th>Trades</th><th>Win %</th><th>Gross</th><th>Charges</th><th>Net ₹</th><th>PF</th><th>Max DD</th><th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(expResult.days || []).map((d: any) => (
+                  <React.Fragment key={d.date}>
+                    <tr className="scalper-clickable-row" onClick={() => setExpandedDay(expandedDay === d.date ? "" : d.date)}>
+                      <td>{d.date}</td>
+                      <td>{d.weekday}</td>
+                      <td><b>{d.selectedStrike}</b></td>
+                      <td>{d.dayOpenSpot ? `₹${d.dayOpenSpot}` : "—"}</td>
+                      <td>{d.metrics.trades} ({d.metrics.wins}W/{d.metrics.losses}L)</td>
+                      <td>{d.metrics.winRatePct}%</td>
+                      <td>{signedMoney(d.metrics.grossPnlInr)}</td>
+                      <td>₹{d.metrics.chargesInr}</td>
+                      <td className={d.metrics.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(d.metrics.netPnlInr)}</td>
+                      <td>{d.metrics.profitFactor}</td>
+                      <td>{money(d.metrics.maxDrawdownInr)}</td>
+                      <td style={{ color: "#7ef0be", fontSize: "9.5px" }}>{expandedDay === d.date ? "Hide" : "Trades"}</td>
+                    </tr>
+                    {expandedDay === d.date && (
+                      <tr>
+                        <td colSpan={12} style={{ background: "#071219", padding: "10px" }}>
+                          {d.trades?.length ? (
+                            <table>
+                              <thead>
+                                <tr><th>#</th><th>Time</th><th>Side</th><th>Setup</th><th>Entry</th><th>Peak</th><th>Exit</th><th>Pts</th><th>Net ₹</th><th>Reason</th></tr>
+                              </thead>
+                              <tbody>
+                                {d.trades.map((t: any) => (
+                                  <tr key={`${d.date}-${t.index}`}>
+                                    <td>{t.index}</td>
+                                    <td>{fmtTime(t.entryTime)}</td>
+                                    <td>{t.side}</td>
+                                    <td>{t.triggerType}</td>
+                                    <td>₹{t.entryPrice}</td>
+                                    <td>₹{t.peakPrice}</td>
+                                    <td>₹{t.exitPrice}</td>
+                                    <td>{t.points > 0 ? `+${t.points}` : t.points}</td>
+                                    <td className={t.netPnlInr >= 0 ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(t.netPnlInr)}</td>
+                                    <td>{t.exitReason}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          ) : (
+                            <span style={{ color: "#78919b" }}>No qualifying scalp signals on {d.date}.</span>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {expResult.skippedDates?.length > 0 && (
+            <small style={{ color: "#809aa5", fontFamily: "'DM Mono', monospace" }}>
+              Skipped: {expResult.skippedDates.map((s: any) => `${s.date} (${s.reason})`).join(" · ")}
+            </small>
+          )}
+        </div>
       )}
 
       {tab === "backtest" && btResult && (

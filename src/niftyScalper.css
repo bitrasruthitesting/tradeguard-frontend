@@ -162,3 +162,22 @@
 .scalper-parent-bar.is-bearish .scalper-parent-bias { background: #3f191b; color: #ff8585; }
 .scalper-parent-meta { color: #e2f0ef; }
 .scalper-parent-range { color: #8fa9b4; font-size: 10px; }
+
+.scalper-day-bars {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
+  padding: 10px; border: 1px solid #1e3540; border-radius: 8px; background: #071219;
+}
+.scalper-day-bar-item {
+  border: 1px solid #1c313b; border-radius: 7px; background: #0a1922; padding: 8px 6px;
+  display: grid; gap: 5px; justify-items: center; cursor: pointer; color: inherit;
+  font: 500 10px 'DM Mono', monospace; transition: border-color .15s;
+}
+.scalper-day-bar-item:hover, .scalper-day-bar-item.is-selected { border-color: #5ac49d; background: #0d232b; }
+.scalper-day-bar-track { width: 26px; height: 64px; display: flex; align-items: flex-end; justify-content: center; background: #08131a; border-radius: 4px; overflow: hidden; }
+.scalper-day-bar-fill { width: 100%; border-radius: 4px 4px 0 0; }
+.scalper-day-bar-fill.is-pos { background: linear-gradient(180deg, #7ef0be, #2f8262); }
+.scalper-day-bar-fill.is-neg { background: linear-gradient(180deg, #ff8585, #8e3b3b); }
+.scalper-day-bar-item b { color: #dfeceb; font-size: 10px; }
+.scalper-day-bar-item small { color: #7f9aa5; font-size: 9px; }
+.scalper-clickable-row { cursor: pointer; }
+.scalper-clickable-row:hover td { background: #0d2029; }
