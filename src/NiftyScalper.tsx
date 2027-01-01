@@ -49,27 +49,46 @@ const fmtDateFull = (iso: string | null | undefined) => {
   });
 };
 
+const TF_PRESETS: Record<"5m" | "1m", Record<string, number>> = {
+  "5m": {
+    stopLossPts: 7,
+    breakevenPts: 8,
+    breakevenOffsetPts: 1,
+    targetPts: 0,
+    adverseFlipPts: 5,
+    timeStopMinutes: 10,
+    minVolRatio: 1.35,
+    maxTradesPerDay: 5,
+    parentFlipPts: 15,
+  },
+  "1m": {
+    stopLossPts: 6,
+    breakevenPts: 7,
+    breakevenOffsetPts: 1,
+    targetPts: 0,
+    adverseFlipPts: 5,
+    timeStopMinutes: 5,
+    minVolRatio: 1.35,
+    maxTradesPerDay: 6,
+    parentFlipPts: 12,
+  },
+};
+const autoChargesForLots = (lots: number) => Math.round(50 + Math.max(1, lots || 1) * 22);
+const autoMaxLossForLots = (lots: number) => Math.max(2000, Math.max(1, lots || 1) * 1200);
+
 const DEFAULT_CFG = {
-  candleSize: "1m",
+  candleSize: "5m",
   lots: 1,
-  stopLossPts: 5,
-  breakevenPts: 5,
-  breakevenOffsetPts: 1,
-  targetPts: 0,
-  adverseFlipPts: 3,
-  timeStopMinutes: 3,
+  ...TF_PRESETS["5m"],
   breakoutLookback: 3,
-  minVolRatio: 1.25,
   maxSpreadPts: 1.0,
-  maxTradesPerDay: 12,
   maxConsecutiveLosses: 3,
   maxDailyLossInr: 0,
   profitFloorActivationInr: 0,
   profitFloorPct: 0.5,
-  roundTripChargesPerTradeInr: 75,
+  roundTripChargesPerTradeInr: 0,
   skipLunchChop: true,
   useParentIndex: true,
-  parentFlipPts: 15,
   autoTune: true,
 };
 
@@ -155,7 +174,13 @@ export default function NiftyScalper({
     }
   }, [tab, liveStatus?.armed, liveStatus?.contract?.CE?.symbol]);
 
-  const setField = (k: string, v: any) => setCfg((prev: any) => ({ ...prev, [k]: v }));
+  const setField = (k: string, v: any) => {
+    if (k === "candleSize" && (v === "5m" || v === "1m")) {
+      setCfg((prev: any) => ({ ...prev, candleSize: v, ...TF_PRESETS[v] }));
+      return;
+    }
+    setCfg((prev: any) => ({ ...prev, [k]: v }));
+  };
 
   useEffect(() => {
     if (tab !== "live" || !dynamicStrike || liveStatus?.armed || !expiry) return;
@@ -449,8 +474,8 @@ export default function NiftyScalper({
           <label>
             Timeframe
             <select value={cfg.candleSize} onChange={(e) => setField("candleSize", e.target.value)} disabled={tab === "live" && liveStatus?.armed}>
+              <option value="5m">5 minute (Clean · Pro)</option>
               <option value="1m">1 minute (Fast)</option>
-              <option value="5m">5 minute (Clean)</option>
             </select>
           </label>
           <label>
@@ -486,12 +511,12 @@ export default function NiftyScalper({
             <input type="number" min={1} max={50} value={cfg.maxTradesPerDay} onChange={(e) => setField("maxTradesPerDay", Number(e.target.value))} />
           </label>
           <label>
-            Max Loss ₹ (0=auto)
+            Max Loss ₹ (0=auto ₹{autoMaxLossForLots(Number(cfg.lots))})
             <input type="number" step="500" min={0} value={cfg.maxDailyLossInr} onChange={(e) => setField("maxDailyLossInr", Number(e.target.value))} />
           </label>
           <label>
-            Charges / Trade ₹
-            <input type="number" step="5" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
+            Charges / Trade ₹ (0=auto ₹{autoChargesForLots(Number(cfg.lots))})
+            <input type="number" step="10" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
           </label>
           <label>
             Parent Flip (pts)
