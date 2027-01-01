@@ -135,6 +135,7 @@ export default function NiftyScalper({
   const [labResult, setLabResult] = useState<any>(null);
   const [labBusy, setLabBusy] = useState(false);
   const [expandedStrat, setExpandedStrat] = useState<string>("");
+  const [labFilter, setLabFilter] = useState<string>("ALL");
   const [s1Cfg, setS1Cfg] = useState({
     lots: 1,
     targetPts: 15,
@@ -276,7 +277,7 @@ export default function NiftyScalper({
     groupLabel = "",
   ) => {
     const targetIds = explicitIds || selectedReportIds;
-    const label = kind === "SCALPER_LAB" ? "All 20 Lab" : "Donchian-10 Backtest";
+    const label = kind === "SCALPER_LAB" ? "All 40 Lab" : "Donchian-10 Backtest";
     const confirmMsg = clearAll
       ? `Delete ALL saved ${label} reports from MongoDB? This cannot be undone.`
       : groupLabel
@@ -603,7 +604,7 @@ export default function NiftyScalper({
             Scalper Backtest
           </button>
           <button type="button" className={tab === "lab" ? "active" : ""} onClick={() => setTab("lab")}>
-            All 20 Lab
+            All 40 Lab
           </button>
         </div>
         <div className="scalper-actions">
@@ -635,8 +636,8 @@ export default function NiftyScalper({
       {tab === "lab" ? (
         <div className="scalper-card">
           <div className="scalper-card-head">
-            <h3>All-20 NIFTY Scalping Strategy Lab (Top 5 Kept + 15 New)</h3>
-            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 20 strategies fairly by Net P&amp;L</small>
+            <h3>All-40 NIFTY Scalping Strategy Lab (Original 20 + 20 Brand-New Unique)</h3>
+            <small>Fetches Spot + ATM CE/PE once &amp; ranks all 40 strategies fairly by Net P&amp;L</small>
           </div>
           <div className="scalper-form-grid">
             <label>
@@ -700,10 +701,10 @@ export default function NiftyScalper({
           </div>
           <div className="scalper-arm-row">
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
-              Kept Top 5 (Donchian-20, 1st-Hr Break, Midday Box, Option Day-High, Gap-Fill Fade) + 15 new (Donchian-10/30, Keltner, NR7, 30m Range, PDH/PDL Break, Option 12-Bar/1st-Hr, Pivot R1/S1, EMA 5/13, EMA20+3Bar, ROC-5, Stoch, ATR Expansion, Power Hour).
+              Original 20 + 20 new unique: BB Squeeze, Inside-Bar, NR4, Camarilla H4/L4 &amp; H3/L3, Narrow CPR, Supertrend Flip, MACD Hist, Heikin-Ashi Thrust, EMA 9/21 Pullback, 3-Bar Flag, VWAP ±2σ Fade, PDH/PDL Trap, RSI Hook, Pin-Bar Sweep, Option Divergence, Opt VWAP Reclaim, Opt 3-Bar Burst, 15m ORB, Z-Score Snapback.
             </small>
             <button type="button" className="scalper-btn-arm" disabled={labBusy || !expiry} onClick={() => runStrategyLab(false)}>
-              {labBusy ? "Running all 20 strategies…" : "Run All 20 Backtests"}
+              {labBusy ? "Running all 40 strategies…" : "Run All 40 Backtests"}
             </button>
           </div>
         </div>
@@ -1423,7 +1424,7 @@ export default function NiftyScalper({
         <div className="scalper-card">
           <div className="scalper-card-head">
             <h3>
-              All-20 Leaderboard · {labResult.expiry}
+              All-{labResult.leaderboard?.length || 40} Leaderboard · {labResult.expiry}
               {labResult.fromDate && labResult.toDate ? ` · ${fmtDateShort(labResult.fromDate)} – ${fmtDateShort(labResult.toDate)}` : ""}
             </h3>
             <div className="scalper-actions">
@@ -1447,6 +1448,27 @@ export default function NiftyScalper({
             </div>
           )}
 
+          <div className="scalper-exit-pills" style={{ marginBottom: 4 }}>
+            {[
+              { id: "ALL", label: `All (${(labResult.leaderboard || []).length})` },
+              { id: "NEW", label: `New 20 (${(labResult.leaderboard || []).filter((r: any) => r.batch === "new").length})` },
+              { id: "CORE", label: `Original 20 (${(labResult.leaderboard || []).filter((r: any) => r.batch !== "new").length})` },
+              ...["Breakout", "Trend", "Reversal", "OptionFlow", "Levels", "Momentum", "Fade"].map((st) => ({
+                id: st,
+                label: st,
+              })),
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`scalper-group-btn${labFilter === f.id ? " is-load" : ""}`}
+                onClick={() => setLabFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           <div className="table-scroll">
             <table>
               <thead>
@@ -1455,7 +1477,14 @@ export default function NiftyScalper({
                 </tr>
               </thead>
               <tbody>
-                {(labResult.leaderboard || []).map((row: any) => {
+                {(labResult.leaderboard || [])
+                  .filter((row: any) => {
+                    if (labFilter === "ALL") return true;
+                    if (labFilter === "NEW") return row.batch === "new";
+                    if (labFilter === "CORE") return row.batch !== "new";
+                    return row.style === labFilter;
+                  })
+                  .map((row: any) => {
                   const s = row.summary;
                   const isOpen = expandedStrat === row.id;
                   return (
@@ -1465,7 +1494,12 @@ export default function NiftyScalper({
                         onClick={() => setExpandedStrat(isOpen ? "" : row.id)}
                       >
                         <td><b>{row.rank === 1 ? "🥇 1" : row.rank}</b></td>
-                        <td><b>{row.name}</b></td>
+                        <td>
+                          <b>{row.name}</b>
+                          {row.batch === "new" && (
+                            <span className="scalper-tag is-mint" style={{ marginLeft: 6 }}>NEW</span>
+                          )}
+                        </td>
                         <td><span className="scalper-tag">{row.style}</span></td>
                         <td style={{ color: "#8ba6b1" }}>{row.tf} · {row.window}</td>
                         <td>{s.totalTrades} ({s.totalWins}W/{s.totalLosses}L)</td>
@@ -1707,7 +1741,7 @@ export default function NiftyScalper({
         return (
           <div className="scalper-card scalper-saved-strip">
             <div className="scalper-card-head">
-              <h3>Saved DB Reports ({isLab ? "All 20 Lab" : "Donchian 10-Bar"})</h3>
+              <h3>Saved DB Reports ({isLab ? "All 40 Lab" : "Donchian 10-Bar"})</h3>
               <div className="scalper-actions">
                 <small>{savedReports.length} saved · {groups.length} group(s) · 0 API calls</small>
                 <button
