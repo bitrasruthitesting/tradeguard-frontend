@@ -836,19 +836,19 @@ export default function NiftyScalper({
             Charges / Trade ₹ (0=auto ₹{autoChargesForLots(Number(cfg.lots))})
             <input type="number" step="10" min={0} value={cfg.roundTripChargesPerTradeInr} onChange={(e) => setField("roundTripChargesPerTradeInr", Number(e.target.value))} />
           </label>
-          <label className="scalper-check-label">
-            <input type="checkbox" checked={dynamicStrike} disabled={Boolean(liveStatus?.armed)} onChange={(e) => setDynamicStrike(e.target.checked)} />
-            Auto strike by Greeks (skip V1)
-          </label>
         </div>
 
-        <div className="scalper-arm-row">
+        <div className="scalper-arm-row scalper-arm-row--live">
           {!liveStatus?.armed && (
             <label className="scalper-arm-key">
               Daily Arm Key {liveStatus?.globalArmed ? "(already unlocked today)" : "(LIVE_ORDER_ARM_KEY)"}
               <input type="password" value={armKey} onChange={(e) => setArmKey(e.target.value)} placeholder="Enter LIVE_ORDER_ARM_KEY" />
             </label>
           )}
+          <label className="scalper-check-label scalper-check-inline">
+            <input type="checkbox" checked={dynamicStrike} disabled={Boolean(liveStatus?.armed)} onChange={(e) => setDynamicStrike(e.target.checked)} />
+            <span>Auto strike by Greeks (skip V1)</span>
+          </label>
           <div className="scalper-actions">
             {!liveStatus?.armed ? (
               <button type="button" className="scalper-btn-arm" disabled={busy || (!dynamicStrike && !selectedContract)} onClick={armLiveScalper}>
@@ -862,6 +862,11 @@ export default function NiftyScalper({
               </small>
             )}
           </div>
+          {!liveStatus?.armed && (
+            <small className="scalper-arm-hint">
+              09:30–14:45 IST · Hard SL + BE + Trail · 15:10 EOD · ≤ ₹1 spread
+            </small>
+          )}
         </div>
       </div>
       )}

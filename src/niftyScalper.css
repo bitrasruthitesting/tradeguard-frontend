@@ -41,22 +41,31 @@
 }
 .scalper-check-label {
   display: flex !important; align-items: center; gap: 8px; padding-top: 18px;
-  font-size: 10.5px !important; color: #bdd0d6 !important; cursor: pointer;
+  font-size: 10.5px !important; color: #bdd0d6 !important; cursor: pointer; white-space: nowrap;
 }
-.scalper-check-label input { width: 15px !important; height: 15px !important; margin: 0; }
+.scalper-check-label input { width: 15px !important; height: 15px !important; margin: 0; flex-shrink: 0; }
+.scalper-check-inline {
+  padding-top: 0 !important; height: 36px; flex-shrink: 0;
+  font-size: 11px !important; white-space: nowrap;
+}
 
 .scalper-arm-row {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding-top: 8px; border-top: 1px solid #1c303a;
+  padding-top: 10px; border-top: 1px solid #1c303a;
 }
-.scalper-arm-key { display: grid; gap: 5px; flex: 1 1 240px; max-width: 340px; font-size: 9.5px; color: #95aeb8; }
+.scalper-arm-row--live { justify-content: flex-start; gap: 14px; }
+.scalper-arm-key { display: grid; gap: 5px; flex: 0 1 320px; min-width: 220px; font-size: 9.5px; color: #95aeb8; white-space: nowrap; }
 .scalper-arm-key input {
-  height: 36px; padding: 0 10px; border: 1px solid #2b4552; border-radius: 6px;
+  width: 100%; height: 36px; padding: 0 10px; border: 1px solid #2b4552; border-radius: 6px;
   background: #08141c; color: #eef7f5; font: 500 11px 'DM Mono', monospace;
 }
-.scalper-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scalper-arm-hint {
+  margin-left: auto; height: 36px; display: inline-flex; align-items: center;
+  font: 500 10px 'DM Mono', monospace; color: #7e9ca7; white-space: nowrap;
+}
+.scalper-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
 .scalper-btn-arm {
-  height: 36px; padding: 0 16px; border: 0; border-radius: 7px;
+  height: 36px; padding: 0 16px; border: 0; border-radius: 7px; white-space: nowrap;
   background: #6fd9b7; color: #071912; font: 700 11.5px Manrope, sans-serif; cursor: pointer;
 }
 .scalper-btn-arm:hover { background: #8ce7c9; }
