@@ -1645,22 +1645,33 @@ function ReadOnlyMonitor({
   useEffect(() => {
     if (!monitored) return undefined;
     let active = true;
-    const refresh = async () => {
+    let retryTimer: number | undefined;
+    const refresh = async (isRetry = false) => {
       try {
         const body = await request("/api/live/orders");
         if (active) {
           setBrokerOrders(body.orders || []);
           setOrdersError("");
         }
-      } catch (reason) {
-        if (active) setOrdersError(reason.message);
+      } catch (reason: any) {
+        if (!active) return;
+        const isRateLimit =
+          reason?.status === 429 || /rate limit/i.test(String(reason?.message || ""));
+        if (isRateLimit && !isRetry) {
+          retryTimer = window.setTimeout(() => {
+            void refresh(true);
+          }, 2500);
+          return;
+        }
+        setOrdersError(reason.message);
       }
     };
     refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(() => refresh(false), 30_000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [monitored?.CE?.symbol, monitored?.PE?.symbol]);
 
