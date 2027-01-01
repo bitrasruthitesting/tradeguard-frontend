@@ -49,6 +49,7 @@ const DEFAULT_CFG = {
   skipLunchChop: true,
   useParentIndex: true,
   parentFlipPts: 15,
+  autoTune: true,
 };
 
 export default function NiftyScalper({
@@ -343,7 +344,12 @@ export default function NiftyScalper({
               EXIT NOW
             </button>
           )}
-          {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
+          {tab === "live" && liveStatus?.autoTuning?.applied && (
+        <div className="scalper-notice">
+          <b>Auto-tuned rules:</b> {liveStatus.autoTuning.summary}
+        </div>
+      )}
+      {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
         <div className="scalper-notice">
           Recommended strike: <b>{recommendation.selected.strike}</b> (score {recommendation.selected.score} · {recommendation.selected.reason})
           {recommendation.skippedV1?.length ? ` · Skipping V1-armed strike(s): ${recommendation.skippedV1.join(", ")}` : ""}
@@ -432,11 +438,11 @@ export default function NiftyScalper({
           </label>
           <label>
             Hard SL (pts)
-            <input type="number" step="0.5" min={1} value={cfg.stopLossPts} onChange={(e) => setField("stopLossPts", Number(e.target.value))} />
+            <input type="number" step="0.5" min={1} value={cfg.stopLossPts} disabled={cfg.autoTune} onChange={(e) => setField("stopLossPts", Number(e.target.value))} />
           </label>
           <label>
             Breakeven at (pts)
-            <input type="number" step="0.5" min={1} value={cfg.breakevenPts} onChange={(e) => setField("breakevenPts", Number(e.target.value))} />
+            <input type="number" step="0.5" min={1} value={cfg.breakevenPts} disabled={cfg.autoTune} onChange={(e) => setField("breakevenPts", Number(e.target.value))} />
           </label>
           <label>
             Target (pts, 0=trail)
@@ -444,15 +450,15 @@ export default function NiftyScalper({
           </label>
           <label>
             Adverse Flip Exit (pts)
-            <input type="number" step="0.5" min={0.5} value={cfg.adverseFlipPts} onChange={(e) => setField("adverseFlipPts", Number(e.target.value))} />
+            <input type="number" step="0.5" min={0.5} value={cfg.adverseFlipPts} disabled={cfg.autoTune} onChange={(e) => setField("adverseFlipPts", Number(e.target.value))} />
           </label>
           <label>
             Time-Stop (min)
-            <input type="number" step="1" min={0} value={cfg.timeStopMinutes} onChange={(e) => setField("timeStopMinutes", Number(e.target.value))} />
+            <input type="number" step="1" min={0} value={cfg.timeStopMinutes} disabled={cfg.autoTune} onChange={(e) => setField("timeStopMinutes", Number(e.target.value))} />
           </label>
           <label>
             Min Vol Ratio
-            <input type="number" step="0.05" min={0.5} value={cfg.minVolRatio} onChange={(e) => setField("minVolRatio", Number(e.target.value))} />
+            <input type="number" step="0.05" min={0.5} value={cfg.minVolRatio} disabled={cfg.autoTune} onChange={(e) => setField("minVolRatio", Number(e.target.value))} />
           </label>
           <label>
             Max Scalps / Day
@@ -477,6 +483,10 @@ export default function NiftyScalper({
           <label className="scalper-check-label">
             <input type="checkbox" checked={cfg.useParentIndex} onChange={(e) => setField("useParentIndex", e.target.checked)} />
             Parent NIFTY Spot filter
+          </label>
+          <label className="scalper-check-label">
+            <input type="checkbox" checked={cfg.autoTune} onChange={(e) => setField("autoTune", e.target.checked)} />
+            Auto-tune rules from ATR/ADX
           </label>
           {tab === "live" && (
             <label className="scalper-check-label">
@@ -529,6 +539,11 @@ export default function NiftyScalper({
         )}
       </div>
 
+      {tab === "live" && liveStatus?.autoTuning?.applied && (
+        <div className="scalper-notice">
+          <b>Auto-tuned rules:</b> {liveStatus.autoTuning.summary}
+        </div>
+      )}
       {tab === "live" && !liveStatus?.armed && dynamicStrike && recommendation?.selected && (
         <div className="scalper-notice">
           Recommended strike: <b>{recommendation.selected.strike}</b> (score {recommendation.selected.score} · {recommendation.selected.reason})
@@ -803,6 +818,9 @@ export default function NiftyScalper({
             <h3>Backtest Result · {btResult.date} ({btResult.candleSize})</h3>
             <small>{btResult.barsProcessed} paired bars simulated</small>
           </div>
+          {btResult.autoTuning?.applied && (
+            <div className="scalper-notice"><b>Auto-tuned rules:</b> {btResult.autoTuning.summary}</div>
+          )}
           <div className="scalper-kpi-grid">
             <div className={`scalper-kpi${btResult.metrics.netPnlInr >= 0 ? " is-profit" : " is-loss"}`}>
               <span>Net P&amp;L</span>
