@@ -126,6 +126,8 @@ export default function NiftyScalper({
   const [expBusy, setExpBusy] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string>("");
   const [savedReports, setSavedReports] = useState<any[]>([]);
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+  const [reportsBusy, setReportsBusy] = useState(false);
   const [riskDefaults, setRiskDefaults] = useState<any>(DEFAULT_RISK_SETTINGS);
 
   const autoMaxLossForLots = (lots: number) =>
@@ -175,9 +177,80 @@ export default function NiftyScalper({
   };
 
   useEffect(() => {
+    setSelectedReportIds([]);
     if (tab === "backtest") void loadSavedReports("SCALPER");
     else if (tab === "expiry") void loadSavedReports("SCALPER_EXPIRY");
   }, [tab]);
+
+  const toggleReportSelect = (id: string) => {
+    setSelectedReportIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const deleteOneReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY") => {
+    if (!window.confirm("Delete this saved report from MongoDB?")) return;
+    setReportsBusy(true);
+    setErr("");
+    try {
+      await request(`/api/reports/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      setSelectedReportIds((prev) => prev.filter((x) => x !== id));
+      if (kind === "SCALPER_EXPIRY" && expResult?.reportId === id) setExpResult(null);
+      if (kind === "SCALPER" && btResult?.reportId === id) setBtResult(null);
+      await loadSavedReports(kind);
+    } catch (e: any) {
+      setErr(e.message || "Could not delete saved report.");
+    } finally {
+      setReportsBusy(false);
+    }
+  };
+
+  const bulkDeleteReports = async (
+    kind: "SCALPER" | "SCALPER_EXPIRY",
+    clearAll = false,
+    explicitIds: string[] | null = null,
+    groupLabel = "",
+  ) => {
+    const targetIds = explicitIds || selectedReportIds;
+    const label = kind === "SCALPER_EXPIRY" ? "Expiry Multi-Day" : "Scalper Backtest";
+    const confirmMsg = clearAll
+      ? `Delete ALL saved ${label} reports from MongoDB? This cannot be undone.`
+      : groupLabel
+        ? `Delete all ${targetIds.length} report(s) in "${groupLabel}" from MongoDB?`
+        : `Delete ${targetIds.length} selected ${label} report(s) from MongoDB?`;
+    if (!window.confirm(confirmMsg)) return;
+    setReportsBusy(true);
+    setErr("");
+    try {
+      const body = clearAll ? { kind } : { ids: targetIds };
+      const res = await request("/api/reports/bulk-delete", {
+        method: "POST",
+        headers: csrfHeaders(),
+        body: JSON.stringify(body),
+      });
+      if (clearAll) {
+        if (kind === "SCALPER_EXPIRY") setExpResult(null);
+        else setBtResult(null);
+      } else {
+        if (kind === "SCALPER_EXPIRY" && expResult?.reportId && targetIds.includes(expResult.reportId)) {
+          setExpResult(null);
+        }
+        if (kind === "SCALPER" && btResult?.reportId && targetIds.includes(btResult.reportId)) {
+          setBtResult(null);
+        }
+      }
+      setSelectedReportIds((prev) => (clearAll ? [] : prev.filter((id) => !targetIds.includes(id))));
+      setMsg(`Deleted ${res.deletedCount ?? 0} saved report(s).`);
+      await loadSavedReports(kind);
+    } catch (e: any) {
+      setErr(e.message || "Could not delete saved reports.");
+    } finally {
+      setReportsBusy(false);
+    }
+  };
 
   const loadContracts = async (targetDate: string) => {
     try {
@@ -1023,34 +1096,213 @@ export default function NiftyScalper({
           </div>
         </div>
       )}
-      {(tab === "backtest" || tab === "expiry") && savedReports.length > 0 && (
-        <div className="scalper-card scalper-saved-strip">
-          <div className="scalper-card-head">
-            <h3>Saved DB Reports ({tab === "expiry" ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
-            <small>{savedReports.length} saved · click to load instantly (0 API calls)</small>
-          </div>
-          <div className="scalper-saved-chips">
-            {savedReports.map((r: any) => {
-              const net = Number(r.metrics?.totalNetPnlInr ?? r.metrics?.netPnlInr ?? NaN);
-              const isPos = Number.isFinite(net) && net >= 0;
-              return (
+      {(tab === "backtest" || tab === "expiry") && savedReports.length > 0 && (() => {
+        const currentKind: "SCALPER" | "SCALPER_EXPIRY" = tab === "expiry" ? "SCALPER_EXPIRY" : "SCALPER";
+        const allSelected = savedReports.length > 0 && selectedReportIds.length === savedReports.length;
+        const isExpiry = tab === "expiry";
+
+        const parseMeta = (r: any) => {
+          const c = r.params?.config || {};
+          const tf = c.candleSize || (String(r.label || "").includes("1m") ? "1m" : "5m");
+          const lots = c.lots || (String(r.label || "").match(/(\d+)L/)?.[1] ?? "—");
+          const expiryStr = r.params?.expiry || (String(r.label || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.keyDate);
+          const daysStr = r.params?.days || (String(r.label || "").match(/(\d+)d/)?.[1] ?? "");
+          const strikeStr = r.params?.strike || (String(r.label || "").match(/\b(2\d{4})\b/)?.[1] ?? "—");
+          const ml = Number(c.maxDailyLossInr || 0);
+          const streak = c.maxConsecutiveLosses != null ? Number(c.maxConsecutiveLosses) : null;
+          const lunch = c.skipLunchChop === false ? "ON" : c.skipLunchChop === true ? "Skip" : "—";
+          const mode = c.autoTune === true ? "Auto" : c.autoTune === false ? "Manual" : "—";
+          const groupKey = isExpiry
+            ? `${expiryStr}__${tf}__${daysStr || "3"}`
+            : `${r.keyDate || expiryStr}__${tf}`;
+          const groupTitle = isExpiry
+            ? `Expiry ${fmtDateFull(expiryStr)} · ${tf} · Last ${daysStr || "3"}d`
+            : `${fmtDateFull(r.keyDate || expiryStr)} · ${tf}`;
+          return { tf, lots, strikeStr, ml, streak, lunch, mode, groupKey, groupTitle };
+        };
+
+        const groupMap = new Map<string, { title: string; items: Array<{ r: any; meta: ReturnType<typeof parseMeta> }> }>();
+        for (const r of savedReports) {
+          const meta = parseMeta(r);
+          if (!groupMap.has(meta.groupKey)) {
+            groupMap.set(meta.groupKey, { title: meta.groupTitle, items: [] });
+          }
+          groupMap.get(meta.groupKey)!.items.push({ r, meta });
+        }
+        const groups = Array.from(groupMap.entries());
+
+        return (
+          <div className="scalper-card scalper-saved-strip">
+            <div className="scalper-card-head">
+              <h3>Saved DB Reports ({isExpiry ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
+              <div className="scalper-actions">
+                <small>{savedReports.length} saved · {groups.length} group(s) · 0 API calls</small>
                 <button
                   type="button"
-                  key={r.id}
-                  className="scalper-saved-chip"
-                  onClick={() => openSavedReport(r.id, tab === "expiry" ? "SCALPER_EXPIRY" : "SCALPER")}
+                  className="scalper-btn-secondary"
+                  disabled={reportsBusy}
+                  onClick={() => setSelectedReportIds(allSelected ? [] : savedReports.map((r: any) => r.id))}
                 >
-                  <b>{r.label || r.keyDate}</b>
-                  {Number.isFinite(net) && (
-                    <span className={isPos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(net)}</span>
-                  )}
-                  <small>{r.createdAt ? new Date(r.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
+                  {allSelected ? "Clear selection" : "Select all"}
                 </button>
-              );
-            })}
+                {selectedReportIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="scalper-btn-danger"
+                    disabled={reportsBusy}
+                    onClick={() => bulkDeleteReports(currentKind, false)}
+                  >
+                    Delete selected ({selectedReportIds.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="scalper-btn-danger"
+                  disabled={reportsBusy}
+                  onClick={() => bulkDeleteReports(currentKind, true)}
+                >
+                  Delete all
+                </button>
+              </div>
+            </div>
+
+            <div className="scalper-report-groups">
+              {groups.map(([gKey, group]) => {
+                const gIds = group.items.map((x) => x.r.id);
+                const gAllChecked = gIds.every((id) => selectedReportIds.includes(id));
+                return (
+                  <div key={gKey} className="scalper-report-group">
+                    <div className="scalper-report-group-head">
+                      <div className="scalper-report-group-title">
+                        <b>{group.title}</b>
+                        <span>{group.items.length} run{group.items.length === 1 ? "" : "s"}</span>
+                      </div>
+                      <div className="scalper-actions">
+                        <button
+                          type="button"
+                          className="scalper-group-btn"
+                          disabled={reportsBusy}
+                          onClick={() =>
+                            setSelectedReportIds((prev) =>
+                              gAllChecked
+                                ? prev.filter((id) => !gIds.includes(id))
+                                : Array.from(new Set([...prev, ...gIds])),
+                            )
+                          }
+                        >
+                          {gAllChecked ? "Unselect group" : "Select group"}
+                        </button>
+                        <button
+                          type="button"
+                          className="scalper-group-btn is-danger"
+                          disabled={reportsBusy}
+                          onClick={() => bulkDeleteReports(currentKind, false, gIds, group.title)}
+                        >
+                          Delete group
+                        </button>
+                      </div>
+                    </div>
+                    <div className="table-scroll">
+                      <table className="scalper-report-table">
+                        <thead>
+                          <tr>
+                            <th style={{ width: 28 }}></th>
+                            {!isExpiry && <th>Strike</th>}
+                            <th>Lots</th>
+                            <th>Max Loss</th>
+                            <th>Streak</th>
+                            <th>Lunch</th>
+                            <th>Mode</th>
+                            <th>Trades</th>
+                            <th>Net P&amp;L</th>
+                            <th>Saved At</th>
+                            <th style={{ width: 92 }}></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.items.map(({ r, meta }) => {
+                            const net = Number(r.metrics?.totalNetPnlInr ?? r.metrics?.netPnlInr ?? NaN);
+                            const isPos = Number.isFinite(net) && net >= 0;
+                            const tradesCount = r.metrics?.totalTrades ?? r.metrics?.trades ?? "—";
+                            const checked = selectedReportIds.includes(r.id);
+                            const activeLoaded =
+                              (isExpiry ? expResult?.reportId : btResult?.reportId) === r.id;
+                            return (
+                              <tr
+                                key={r.id}
+                                className={`${checked ? "is-row-selected" : ""}${activeLoaded ? " is-row-active" : ""}`}
+                              >
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    className="scalper-chip-check"
+                                    checked={checked}
+                                    disabled={reportsBusy}
+                                    aria-label={`Select report ${r.label || r.keyDate}`}
+                                    onChange={() => toggleReportSelect(r.id)}
+                                  />
+                                </td>
+                                {!isExpiry && <td><b>{meta.strikeStr}</b></td>}
+                                <td>{meta.lots}L</td>
+                                <td>{meta.ml > 0 ? money(meta.ml) : "—"}</td>
+                                <td>{meta.streak === null ? "—" : meta.streak === 0 ? "OFF" : `${meta.streak}L`}</td>
+                                <td>
+                                  <span className={`scalper-tag${meta.lunch === "ON" ? " is-amber" : ""}`}>
+                                    {meta.lunch}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span className={`scalper-tag${meta.mode === "Auto" ? " is-mint" : ""}`}>
+                                    {meta.mode}
+                                  </span>
+                                </td>
+                                <td>{tradesCount}</td>
+                                <td className={isPos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>
+                                  {Number.isFinite(net) ? signedMoney(net) : "—"}
+                                </td>
+                                <td style={{ color: "#7f9ca7" }}>
+                                  {r.createdAt
+                                    ? new Date(r.createdAt).toLocaleString("en-IN", {
+                                        timeZone: "Asia/Kolkata",
+                                        day: "2-digit",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })
+                                    : "—"}
+                                </td>
+                                <td className="scalper-report-actions-cell">
+                                  <button
+                                    type="button"
+                                    className="scalper-group-btn is-load"
+                                    onClick={() => openSavedReport(r.id, currentKind)}
+                                  >
+                                    {activeLoaded ? "Loaded" : "Load"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="scalper-chip-del"
+                                    title="Delete this report"
+                                    aria-label="Delete this report"
+                                    disabled={reportsBusy}
+                                    onClick={() => deleteOneReport(r.id, currentKind)}
+                                  >
+                                    ×
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }
