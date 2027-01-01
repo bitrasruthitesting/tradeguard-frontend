@@ -118,6 +118,37 @@ export default function NiftyScalper({
   const [expResult, setExpResult] = useState<any>(null);
   const [expBusy, setExpBusy] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string>("");
+  const [savedReports, setSavedReports] = useState<any[]>([]);
+
+  const loadSavedReports = async (kind: "SCALPER" | "SCALPER_EXPIRY") => {
+    try {
+      const data = await request(`/api/reports?kind=${kind}&limit=20`);
+      setSavedReports(data.reports || []);
+    } catch {
+      setSavedReports([]);
+    }
+  };
+
+  const openSavedReport = async (id: string, kind: "SCALPER" | "SCALPER_EXPIRY") => {
+    setErr("");
+    try {
+      const data = await request(`/api/reports/${encodeURIComponent(id)}`);
+      const payload = { ...(data.report?.result || {}), cached: true, reportId: data.report?.id, savedAt: data.report?.createdAt };
+      if (kind === "SCALPER_EXPIRY") {
+        setExpResult(payload);
+        setExpandedDay("");
+      } else {
+        setBtResult(payload);
+      }
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "backtest") void loadSavedReports("SCALPER");
+    else if (tab === "expiry") void loadSavedReports("SCALPER_EXPIRY");
+  }, [tab]);
 
   const loadContracts = async (targetDate: string) => {
     try {
@@ -292,21 +323,22 @@ export default function NiftyScalper({
     }
   };
 
-  const runBacktest = async () => {
+  const runBacktest = async (forceRefresh = false) => {
     if (!selectedContract) {
       setErr("Select date, expiry and strike to backtest.");
       return;
     }
     setBtBusy(true);
     setErr("");
-    setBtResult(null);
+    if (forceRefresh) setBtResult(null);
     try {
       const res = await request("/api/scalper/backtest", {
         method: "POST",
         headers: csrfHeaders(),
-        body: JSON.stringify({ contract: selectedContract, date, config: cfg }),
+        body: JSON.stringify({ contract: selectedContract, date, config: cfg, forceRefresh }),
       });
       setBtResult(res);
+      void loadSavedReports("SCALPER");
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -314,18 +346,19 @@ export default function NiftyScalper({
     }
   };
 
-  const runExpiryBacktest = async () => {
+  const runExpiryBacktest = async (forceRefresh = false) => {
     setExpBusy(true);
     setErr("");
-    setExpResult(null);
+    if (forceRefresh) setExpResult(null);
     setExpandedDay("");
     try {
       const res = await request("/api/scalper/backtest-expiry", {
         method: "POST",
         headers: csrfHeaders(),
-        body: JSON.stringify({ expiry: expiry || null, days: lookbackDays, config: cfg }),
+        body: JSON.stringify({ expiry: expiry || null, days: lookbackDays, config: cfg, forceRefresh }),
       });
       setExpResult(res);
+      void loadSavedReports("SCALPER_EXPIRY");
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -569,7 +602,7 @@ export default function NiftyScalper({
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
               Runs the exact scalper rules across the last {lookbackDays} weekdays of expiry {expiry || "—"}, auto-picking each day’s opening ATM strike (skips holidays / days with no candles).
             </small>
-            <button type="button" className="scalper-btn-arm" disabled={expBusy || !expiry} onClick={runExpiryBacktest}>
+            <button type="button" className="scalper-btn-arm" disabled={expBusy || !expiry} onClick={() => runExpiryBacktest(false)}>
               {expBusy ? "Running all days…" : "Run Expiry Multi-Day Backtest"}
             </button>
           </div>
@@ -578,7 +611,7 @@ export default function NiftyScalper({
             <small style={{ color: "#84a0ab", fontFamily: "'DM Mono', monospace" }}>
               Fetches historical SAHI {cfg.candleSize} CE/PE candles with OI for {date} and simulates exact giveback trail, flip exit, time-stop &amp; charges.
             </small>
-            <button type="button" className="scalper-btn-arm" disabled={btBusy || !selectedContract} onClick={runBacktest}>
+            <button type="button" className="scalper-btn-arm" disabled={btBusy || !selectedContract} onClick={() => runBacktest(false)}>
               {btBusy ? "Running backtest…" : "Run Scalper Backtest"}
             </button>
           </div>
@@ -724,11 +757,47 @@ export default function NiftyScalper({
         </>
       )}
 
+      {(tab === "backtest" || tab === "expiry") && savedReports.length > 0 && (
+        <div className="scalper-card scalper-saved-strip">
+          <div className="scalper-card-head">
+            <h3>Saved DB Reports ({tab === "expiry" ? "Expiry Multi-Day" : "Scalper Backtest"})</h3>
+            <small>{savedReports.length} saved · click to load instantly (0 API calls)</small>
+          </div>
+          <div className="scalper-saved-chips">
+            {savedReports.map((r: any) => {
+              const net = Number(r.metrics?.totalNetPnlInr ?? r.metrics?.netPnlInr ?? NaN);
+              const isPos = Number.isFinite(net) && net >= 0;
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  className="scalper-saved-chip"
+                  onClick={() => openSavedReport(r.id, tab === "expiry" ? "SCALPER_EXPIRY" : "SCALPER")}
+                >
+                  <b>{r.label || r.keyDate}</b>
+                  {Number.isFinite(net) && (
+                    <span className={isPos ? "scalper-pnl-pos" : "scalper-pnl-neg"}>{signedMoney(net)}</span>
+                  )}
+                  <small>{r.createdAt ? new Date(r.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {tab === "expiry" && expResult && (
         <div className="scalper-card">
           <div className="scalper-card-head">
             <h3>Expiry Multi-Day P&amp;L · {expResult.expiry} ({expResult.candleSize})</h3>
-            <small>{expResult.summary.daysWithData} day(s) with data · {expResult.summary.totalTrades} total scalps</small>
+            <div className="scalper-actions">
+              <small>
+                {expResult.cached ? `Loaded from DB${expResult.savedAt ? ` · ${fmtTime(new Date(expResult.savedAt).getTime())}` : ""}` : "Saved to DB"} · {expResult.summary.daysWithData} day(s) · {expResult.summary.totalTrades} scalps
+              </small>
+              <button type="button" className="scalper-btn-secondary" disabled={expBusy} onClick={() => runExpiryBacktest(true)}>
+                Re-run fresh
+              </button>
+            </div>
           </div>
           <div className="scalper-kpi-grid">
             <div className={`scalper-kpi${expResult.summary.totalNetPnlInr >= 0 ? " is-profit" : " is-loss"}`}>
@@ -862,7 +931,14 @@ export default function NiftyScalper({
         <div className="scalper-card">
           <div className="scalper-card-head">
             <h3>Backtest Result · {btResult.date} ({btResult.candleSize})</h3>
-            <small>{btResult.barsProcessed} paired bars simulated</small>
+            <div className="scalper-actions">
+              <small>
+                {btResult.cached ? `Loaded from DB${btResult.savedAt ? ` · ${fmtTime(new Date(btResult.savedAt).getTime())}` : ""}` : "Saved to DB"} · {btResult.barsProcessed} paired bars
+              </small>
+              <button type="button" className="scalper-btn-secondary" disabled={btBusy} onClick={() => runBacktest(true)}>
+                Re-run fresh
+              </button>
+            </div>
           </div>
           {btResult.autoTuning?.applied && (
             <div className="scalper-notice"><b>Auto-tuned rules:</b> {btResult.autoTuning.summary}</div>

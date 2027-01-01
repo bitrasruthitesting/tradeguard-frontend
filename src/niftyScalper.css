@@ -181,3 +181,14 @@
 .scalper-day-bar-item small { color: #7f9aa5; font-size: 9px; }
 .scalper-clickable-row { cursor: pointer; }
 .scalper-clickable-row:hover td { background: #0d2029; }
+
+.scalper-saved-strip { gap: 8px; padding: 11px 14px; }
+.scalper-saved-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.scalper-saved-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border: 1px solid #24404b; border-radius: 7px; background: #071219; color: #dbeceb;
+  font: 500 10px 'DM Mono', monospace; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.scalper-saved-chip:hover { border-color: #5ac49d; background: #0d232b; }
+.scalper-saved-chip b { color: #e8f5f3; font-weight: 600; }
+.scalper-saved-chip small { color: #7e9ba6; font-size: 9px; }

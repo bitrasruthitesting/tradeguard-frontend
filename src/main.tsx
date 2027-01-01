@@ -560,9 +560,11 @@ function MarketBacktest({
           peCandles,
         }),
       });
-      setResult(response.result);
+      setResult({ ...response.result, _cached: Boolean(response.cached) });
       setStatus(
-        response.persisted
+        response.cached
+          ? "Loaded saved report from MongoDB (identical inputs; zero recompute)."
+          : response.persisted
           ? "Replay complete · result saved to database."
           : "Replay complete · database is not connected, so this result is not persisted.",
       );
@@ -990,6 +992,7 @@ function MarketBacktest({
             <div>
               <div className="eyebrow">
                 RESULT · {result.date} · {result.candleSize}
+                {result._cached ? " · LOADED FROM DB" : ""}
               </div>
               <h3 className={result.metrics.netPnlInr >= 0 ? "bt-net-pos" : "bt-net-neg"}>
                 {result.metrics.netPnlInr > 0 ? "+" : ""}{money(result.metrics.netPnlInr)} net estimated
