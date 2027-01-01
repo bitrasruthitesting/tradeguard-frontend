@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import DateRangePicker from "./DateRangePicker";
 import "./niftyScalper.css";
 
 interface Props {
@@ -657,16 +658,15 @@ export default function NiftyScalper({
               </label>
             )}
             {lookbackDays === 0 && (
-              <>
-                <label>
-                  From date (IST)
-                  <input type="date" value={rangeFromDate} max={rangeToDate || todayIST()} onChange={(e) => setRangeFromDate(e.target.value)} />
-                </label>
-                <label>
-                  To date (IST)
-                  <input type="date" value={rangeToDate} min={rangeFromDate} max={todayIST()} onChange={(e) => setRangeToDate(e.target.value)} />
-                </label>
-              </>
+              <DateRangePicker
+                from={rangeFromDate}
+                to={rangeToDate}
+                maxDate={todayIST()}
+                onChange={(f, t) => {
+                  setRangeFromDate(f);
+                  setRangeToDate(t);
+                }}
+              />
             )}
             <label>
               Expiry
@@ -732,16 +732,15 @@ export default function NiftyScalper({
               </label>
             )}
             {lookbackDays === 0 && (
-              <>
-                <label>
-                  From date (IST)
-                  <input type="date" value={rangeFromDate} max={rangeToDate || todayIST()} onChange={(e) => setRangeFromDate(e.target.value)} />
-                </label>
-                <label>
-                  To date (IST)
-                  <input type="date" value={rangeToDate} min={rangeFromDate} max={todayIST()} onChange={(e) => setRangeToDate(e.target.value)} />
-                </label>
-              </>
+              <DateRangePicker
+                from={rangeFromDate}
+                to={rangeToDate}
+                maxDate={todayIST()}
+                onChange={(f, t) => {
+                  setRangeFromDate(f);
+                  setRangeToDate(t);
+                }}
+              />
             )}
             <label>
               Expiry
