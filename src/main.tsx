@@ -2170,6 +2170,13 @@ function ReadOnlyMonitor({
                   <div className="live-next-move">
                     <span className="live-next-move-label">Next Move</span>
                     <p>{lt.nextMove}</p>
+                    {lt.midRangeScore && lt.mode === "REENTRY_WATCH" && (
+                      <small className={lt.midRangeScore.qualified ? "tick-fresh" : "tick-stale"}>
+                        Mid-range score ({lt.midRangeScore.side}): {lt.midRangeScore.score}/100
+                        {lt.midRangeScore.qualified ? " ✓ QUALIFIED" : ` (need ${lt.midRangeScore.threshold})`}
+                        {lt.midRangeScore.notes?.length ? ` · ${lt.midRangeScore.notes.join(" · ")}` : ""}
+                      </small>
+                    )}
                   </div>
                   <div className="live-leg-grid">
                     {(["ce", "pe"] as const).map((key) => {
