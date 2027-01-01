@@ -1343,6 +1343,29 @@ function ReadOnlyMonitor({
   const [armMessage, setArmMessage] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
+  const collapseStorageKey = `tg-live-inputs-collapsed:${market}:${todayIST()}`;
+  const [inputsCollapsed, setInputsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`tg-live-inputs-collapsed:${market}:${todayIST()}`) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setCollapsedPersisted = (next: boolean) => {
+    setInputsCollapsed(next);
+    try {
+      localStorage.setItem(collapseStorageKey, next ? "1" : "0");
+    } catch {
+      // Ignore storage quota/privacy mode errors.
+    }
+  };
+  useEffect(() => {
+    try {
+      setInputsCollapsed(localStorage.getItem(collapseStorageKey) === "1");
+    } catch {
+      setInputsCollapsed(false);
+    }
+  }, [collapseStorageKey]);
   useEffect(() => {
     let active = true;
     const date = todayIST();
@@ -1554,6 +1577,7 @@ function ReadOnlyMonitor({
       });
       setSavedInput((current) => ({ ...current, ...input }));
       setArmMessage("Today’s live strategy inputs saved.");
+      setCollapsedPersisted(true);
     } catch (reason) {
       setArmMessage(reason.message);
     } finally {
@@ -1650,6 +1674,7 @@ function ReadOnlyMonitor({
       });
       setArmMessage(body.plan?.message || "Live execution armed.");
       setArmKey("");
+      setCollapsedPersisted(true);
       await refreshExecutionStatus();
     } catch (reason) {
       setArmMessage(reason.message);
@@ -1762,20 +1787,144 @@ function ReadOnlyMonitor({
     setBrokerOrders([]);
     setOrdersError("");
   }, [market, monitored?.CE?.id, monitored?.PE?.id]);
+  const activeStatusLabel =
+    executionPlan?.state ||
+    (market === "GOLDM"
+      ? goldmMonitoring
+        ? "MONITORING"
+        : "STOPPED"
+      : "DISARMED");
+  const isLiveActive =
+    Boolean(executionPlan) || (market === "GOLDM" && goldmMonitoring);
+  const statusTone = needsReview || executionPlan?.state === "EXECUTION_ERROR"
+    ? "tone-warn"
+    : executionPlan?.state === "POSITION_PROTECTED" || isLiveActive
+      ? "tone-active"
+      : "tone-idle";
+  const filledTargetsCount = levels.targets.filter((v) => v !== "" && v != null).length;
+  const targetSummary = levels.targets
+    .map((value, idx) => (value !== "" && value != null ? `T${idx + 1} ₹${value}` : null))
+    .filter(Boolean);
   return (
-    <section className="panel disabled-panel live-monitor-panel">
-      <div className="eyebrow">{market} LIVE STRATEGY</div>
-      <h2>
-        {market === "NIFTY"
-          ? "Contract, levels and automatic orders"
-          : "Contract, levels and live signals"}
-      </h2>
-      <div className="live-monitor-columns">
-        <div className="live-setup-column">
+    <section className={`panel disabled-panel live-monitor-panel${inputsCollapsed ? " is-focus-mode" : ""}`}>
+      <div className="live-page-header">
+        <div>
+          <div className="eyebrow">{market} LIVE STRATEGY</div>
+          <h2>
+            {market === "NIFTY"
+              ? inputsCollapsed
+                ? "Live order cockpit"
+                : "Contract, levels and automatic orders"
+              : inputsCollapsed
+                ? "Live signal cockpit"
+                : "Contract, levels and live signals"}
+          </h2>
+        </div>
+        <div className="live-page-header-actions">
           <div className="live-date-chip">
             <span>Trading date · IST</span>
             <b>{todayIST()}</b>
           </div>
+          <span className={`live-state-pill ${statusTone}`}>
+            <i className={`dot${isLiveActive ? "" : " muted"}`} />
+            {activeStatusLabel}
+          </span>
+          <button
+            type="button"
+            className="secondary-button compact live-collapse-toggle"
+            onClick={() => setCollapsedPersisted(!inputsCollapsed)}
+            aria-expanded={!inputsCollapsed}
+          >
+            {inputsCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+            <span>{inputsCollapsed ? "Edit levels" : "Hide inputs · Full tracker"}</span>
+          </button>
+        </div>
+      </div>
+
+      {inputsCollapsed && (
+        <div className="live-summary-strip" role="region" aria-label="Saved daily strategy summary">
+          <div className="live-summary-items">
+            <div className="live-summary-chip is-contract">
+              <span>Contract</span>
+              <b>
+                {monitored
+                  ? `${expiry || "—"} · ${monitored.strike ?? strike ?? "—"}`
+                  : expiry && strike
+                    ? `${expiry} · ${strike}`
+                    : "Not selected"}
+              </b>
+              {monitored && (
+                <small>
+                  {monitored.CE.symbol} / {monitored.PE.symbol}
+                </small>
+              )}
+            </div>
+            <div className="live-summary-chip">
+              <span>High / Low</span>
+              <b>
+                {levels.high !== "" ? `₹${levels.high}` : "—"} / {levels.low !== "" ? `₹${levels.low}` : "—"}
+              </b>
+            </div>
+            <div className="live-summary-chip">
+              <span>Lots · Qty</span>
+              <b>
+                {lots} lot{lots === 1 ? "" : "s"} · {lots * UNITS_PER_LOT[market]}
+              </b>
+            </div>
+            <div className="live-summary-chip is-targets">
+              <span>Targets ({filledTargetsCount})</span>
+              <div className="live-summary-targets">
+                {targetSummary.length ? (
+                  targetSummary.map((item) => <span key={item}>{item}</span>)
+                ) : (
+                  <small>Enter levels via Edit levels</small>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="live-summary-actions">
+            {market === "NIFTY" && (
+              <button
+                type="button"
+                className="secondary-button compact"
+                onClick={syncBrokerOrders}
+                disabled={
+                  syncBusy ||
+                  !selected ||
+                  !armStatus?.arm?.armed ||
+                  !armStatus?.orderWriteApiEnabled
+                }
+              >
+                {syncBusy ? "Syncing…" : "Sync SAHI"}
+              </button>
+            )}
+            {market === "NIFTY" && armStatus?.arm?.armed && (
+              <button
+                type="button"
+                className="secondary-button compact live-disarm-compact"
+                onClick={disarmAutomaticExecution}
+                disabled={armBusy}
+              >
+                Disarm
+              </button>
+            )}
+            {market === "GOLDM" && (
+              <button
+                type="button"
+                className="secondary-button compact"
+                onClick={() => setGoldmMonitoring((current) => !current)}
+                disabled={!inputIsValid || !selected}
+              >
+                {goldmMonitoring ? "Stop monitor" : "Start monitor"}
+              </button>
+            )}
+          </div>
+          {armMessage && <div className="live-summary-message">{armMessage}</div>}
+        </div>
+      )}
+
+      <div className={`live-monitor-columns${inputsCollapsed ? " is-collapsed" : ""}`}>
+        <div className="live-setup-column" hidden={inputsCollapsed}>
           <div className="level-heading">
             <div className="eyebrow">CONTRACT · EXPIRY</div>
             <span>{needsAtm?"All paired strikes":catalog?.atmReferenceSource==="SAHI_LTP"?"ATM based on last index price":"Five strikes centered on ATM"}</span>
@@ -1987,23 +2136,27 @@ function ReadOnlyMonitor({
           </div>
         </div>
         <aside className="live-timeline-panel">
-          <div className="eyebrow">
-            {market === "NIFTY"
-              ? "LIVE ORDER TIMELINE"
-              : "LIVE SIGNAL TIMELINE"}
-          </div>
-          <div className="live-timeline-heading">
-            <h3>
-              {market} {market === "NIFTY" ? "orders" : "signals"}
-            </h3>
+          <div className="live-timeline-top">
+            <div>
+              <div className="eyebrow">
+                {market === "NIFTY"
+                  ? "LIVE ORDER TIMELINE"
+                  : "LIVE SIGNAL TIMELINE"}
+              </div>
+              <div className="live-timeline-heading">
+                <h3>
+                  {market} {market === "NIFTY" ? "orders" : "signals"}
+                </h3>
+                {market === "NIFTY" && executionPlan && monitored && (
+                  <span className="live-monitoring-tag">
+                    {monitored.CE.symbol} / {monitored.PE.symbol}
+                  </span>
+                )}
+              </div>
+            </div>
             <div className="live-timeline-status">
-              <span>
-                {executionPlan?.state ||
-                  (market === "GOLDM"
-                    ? goldmMonitoring
-                      ? "MONITORING"
-                      : "STOPPED"
-                    : "DISARMED")}
+              <span className={`live-state-pill compact ${statusTone}`}>
+                {activeStatusLabel}
               </span>
               <time>
                 Updated{" "}
@@ -2018,7 +2171,6 @@ function ReadOnlyMonitor({
               </time>
             </div>
           </div>
-          {market==="NIFTY" && executionPlan && monitored && <div className="contract-note">Monitoring {monitored.CE.symbol} / {monitored.PE.symbol}</div>}
           {market === "NIFTY" && executionPlan && (
             <p
               className={
@@ -2206,20 +2358,50 @@ function ReadOnlyMonitor({
                   </div>
                   {lt.mode === "IN_POSITION" && (
                     <div className="live-pos-strip">
-                      <span>Fill <b>{fmtPaise(lt.fillPricePaise)}</b></span>
-                      <span>Qty <b>{lt.filledQty ?? "—"}</b></span>
-                      <span>SL <b>{fmtPaise(lt.activeStopPaise)}</b></span>
-                      <span>High <b>{fmtPaise(lt.highWatermarkPaise)}</b></span>
-                      <span>Next Target <b>{fmtPaise(lt.nextTargetPaise)}</b></span>
-                      <span>Next Trail SL <b>{fmtPaise(lt.nextTrailStopPaise)}</b></span>
+                      <div className="live-kpi-cell"><span>Fill</span><b>{fmtPaise(lt.fillPricePaise)}</b></div>
+                      <div className="live-kpi-cell"><span>Qty</span><b>{lt.filledQty ?? "—"}</b></div>
+                      <div className="live-kpi-cell is-sl"><span>Active SL</span><b>{fmtPaise(lt.activeStopPaise)}</b></div>
+                      <div className="live-kpi-cell"><span>High</span><b>{fmtPaise(lt.highWatermarkPaise)}</b></div>
+                      <div className="live-kpi-cell is-target"><span>Next Target</span><b>{fmtPaise(lt.nextTargetPaise)}</b></div>
+                      <div className="live-kpi-cell is-trail"><span>Next Trail SL</span><b>{fmtPaise(lt.nextTrailStopPaise)}</b></div>
                     </div>
                   )}
-                  {ladderTargets.length > 0 && (
+                  {ladderTargets.length > 0 && (() => {
+                    const anchor = Number(lt.mode === "IN_POSITION" && lt.fillPricePaise ? lt.fillPricePaise : ladderSide?.highPaise || 0);
+                    const lastTarget = Number(ladderTargets[ladderTargets.length - 1] || 0);
+                    const hasRange = anchor > 0 && lastTarget > anchor && ladderLtp > 0;
+                    const progressPct = hasRange
+                      ? Math.max(0, Math.min(100, ((ladderLtp - anchor) / (lastTarget - anchor)) * 100))
+                      : 0;
+                    return (
                     <div className="live-target-ladder">
-                      <span className="live-ladder-title">
-                        Target Ladder ({sideKey.toUpperCase()}{lt.mode === "IN_POSITION" ? ` · ${lt.targetHits} hit` : ""})
-                        {breakLeg ? ` · ${lt.breakSide} LTP ${fmtPaise(breakLeg.ltpPaise)} vs exit ${fmtPaise(breakLeg.recoveryPaise)}` : ""}
-                      </span>
+                      <div className="live-ladder-header">
+                        <span className="live-ladder-title">
+                          Target Ladder ({sideKey.toUpperCase()}{lt.mode === "IN_POSITION" ? ` · ${lt.targetHits} hit` : ""})
+                          {breakLeg ? ` · ${lt.breakSide} LTP ${fmtPaise(breakLeg.ltpPaise)} vs exit ${fmtPaise(breakLeg.recoveryPaise)}` : ""}
+                        </span>
+                        {hasRange && (
+                          <span className="live-ladder-pct">
+                            {fmtPaise(ladderLtp)} ({progressPct.toFixed(0)}% to T{ladderTargets.length})
+                          </span>
+                        )}
+                      </div>
+                      {hasRange && (
+                        <div className="live-progress-track" aria-hidden="true">
+                          <div className="live-progress-fill" style={{ width: `${progressPct}%` }} />
+                          {ladderTargets.map((price, idx) => {
+                            const tickPct = Math.max(0, Math.min(100, ((price - anchor) / (lastTarget - anchor)) * 100));
+                            const hit = ladderLtp >= price;
+                            return (
+                              <span
+                                key={`tick-${price}-${idx}`}
+                                className={`live-progress-tick${hit ? " is-hit" : ""}`}
+                                style={{ left: `${tickPct}%` }}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className="live-target-chips">
                         {ladderTargets.map((price, idx) => {
                           const isFinal = idx === ladderTargets.length - 1;
@@ -2238,17 +2420,22 @@ function ReadOnlyMonitor({
                                   : "chip-pending";
                           return (
                             <span key={price} className={`live-target-chip ${cls}`}>
-                              <b>T{idx + 1}{isFinal ? "★" : ""}</b> {fmtPaise(price)}
-                              {isStaged ? " · STAGED" : isNext ? " · NEXT" : isSkipped ? " · SKIP" : isPassed ? " · HIT" : ""}
+                              <b>T{idx + 1}{isFinal ? "★" : ""}</b>
+                              <span className="chip-price">{fmtPaise(price)}</span>
+                              {(isStaged || isNext || isSkipped || isPassed) && (
+                                <small>{isStaged ? "STAGED" : isNext ? "NEXT" : isSkipped ? "SKIP" : "HIT"}</small>
+                              )}
                             </span>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })()}
+            <div className="live-timeline-lower-grid">
             {market === "NIFTY" && executionPlan && (
               <div className="monitor-checks">
                 <strong className={overdue || !lastPoll ? "check-warning" : ""} role="status">
@@ -2269,6 +2456,11 @@ function ReadOnlyMonitor({
                 </details>}
               </div>
             )}
+            <div className="live-candle-events-block">
+              <div className="live-section-subhead">
+                <span>Completed-candle timeline</span>
+                <small>{events.length} event{events.length === 1 ? "" : "s"}</small>
+              </div>
             {latestEvent ? (
               <div className="live-latest-event">
                 <b>{checkTime(Number(latestEvent.timestamp))} IST · {latestEvent.type.replaceAll("_", " ")}</b>
@@ -2319,6 +2511,8 @@ function ReadOnlyMonitor({
                   ))}
               </ol>
             )}
+            </div>
+            </div>
           </div>
           {error && <div className="inline-error">{error}</div>}
         </aside>
